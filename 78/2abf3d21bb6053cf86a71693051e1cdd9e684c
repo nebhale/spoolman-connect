@@ -1,0 +1,51 @@
+internal/storage/booking.go
+  s_2c197bf16edba5::t_c947cb065923ba 33-40,46-51
+  s_2c197bf16edba5::t_7a165d758db70f 45
+tracking_events_test.go
+  s_2c197bf16edba5::t_0d2b0b37dea1e2 61-64
+backup.go
+  s_2c197bf16edba5::t_c947cb065923ba 1082-1084
+README.md
+  s_2c197bf16edba5::t_9630dedcbe4e6a 20
+statistics_test.go
+  s_2c197bf16edba5::t_0d2b0b37dea1e2 23-26
+main.go
+  s_2c197bf16edba5::t_0d2b0b37dea1e2 46
+job_backfill.go
+  s_2c197bf16edba5::t_7a165d758db70f 1-17,19-51,69-81,83-84,88,90-101,103-143,147,149-192,194-261
+  s_26cb0ee65cc53e::t_68765c9d10665d 18,52-56,59-64,66-68,82,85-87,89,102,144-146,148,193
+  s_2c197bf16edba5::t_8570c0d225ee35 57-58,65
+spoolman.go
+  s_2c197bf16edba5::t_0d2b0b37dea1e2 38-39
+internal/storage/job_backfill.go
+  s_2c197bf16edba5::t_7a165d758db70f 45
+  s_2c197bf16edba5::t_4c26e3c59f4feb 1-44,46-64
+tracking_events.go
+  s_2c197bf16edba5::t_0d2b0b37dea1e2 271
+job_backfill_test.go
+  s_2c197bf16edba5::t_41de43ce4cd24f 1-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "782abf3d21bb6053cf86a71693051e1cdd9e684c",
+  "prompts": {},
+  "sessions": {
+    "s_26cb0ee65cc53e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bde7-1fff-7310-aef2-b1d265f09000",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Hale <nebhale@nebhale.com>"
+    },
+    "s_2c197bf16edba5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2baa1-35bd-7cf2-a6ec-ef181ce7974f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Hale <nebhale@nebhale.com>"
+    }
+  }
+}

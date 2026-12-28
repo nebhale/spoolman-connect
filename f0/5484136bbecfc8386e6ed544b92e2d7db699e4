@@ -1,0 +1,97 @@
+internal/position/state.go
+  s_2c197bf16edba5::t_14eb8c296c5b2b 63,265-267
+  s_2c197bf16edba5::t_050e63969ae267 260,272-276
+internal/booking/correction.go
+  s_2c197bf16edba5::t_14eb8c296c5b2b 11-13,19-20,26-27,33-37,41,46-52
+  s_2c197bf16edba5::t_050e63969ae267 1-10,14-18,21-25,28-32,38-40,42-45,53-65
+  s_2c197bf16edba5::t_c6bb3fceb7424b 66-94
+ui/locales/en.json
+  s_2c197bf16edba5::t_fb12222595b6dd 339-342
+store.go
+  s_2c197bf16edba5::t_8c96f3dc62e34d 63-64,68-69,74-76
+  s_2c197bf16edba5::t_14eb8c296c5b2b 65-67,70-73
+ui/JobUsage.svelte
+  s_2c197bf16edba5::t_0b62136d053c97 20-21
+  s_2c197bf16edba5::t_1e3aa2ac275969 3,138,147,158-160,165,210
+  s_2c197bf16edba5::t_fb12222595b6dd 2,15-19,41-60,143-146,148-153,162-164,166-170,197,206,211-212
+README.md
+  s_2c197bf16edba5::t_4b73239d98186e 26,115
+  s_2c197bf16edba5::t_9edddafa8c97af 116-117
+  s_2c197bf16edba5::t_054fbddf4c8a08 118
+internal/spoolmanapi/http.go
+  s_2c197bf16edba5::t_14eb8c296c5b2b 18
+internal/storage/store.go
+  s_2c197bf16edba5::t_050e63969ae267 329-330,332-333
+corrections.go
+  s_2c197bf16edba5::t_14eb8c296c5b2b 1-85,91-92,99-100,110,116,136,140-141,146-148,152,170-173
+  s_2c197bf16edba5::t_4b73239d98186e 86-90,93-98,101-109,111-115,117-135,137-139,144,149-151,153-169
+  s_2c197bf16edba5::t_9edddafa8c97af 142-143,145
+ui/inventory.js
+  s_2c197bf16edba5::t_0b62136d053c97 90,151-164,166,353
+statistics.go
+  s_2c197bf16edba5::t_8c96f3dc62e34d 89
+openapi.json
+  s_2c197bf16edba5::t_4b73239d98186e 251,260,269
+  s_2c197bf16edba5::t_cba52068f174de 247-250,252-255,259,268,385-387,390,426-430
+  s_2c197bf16edba5::t_9edddafa8c97af 388-389
+  s_2c197bf16edba5::t_a04fc305011bbf 431
+spoolman.go
+  s_2c197bf16edba5::t_14eb8c296c5b2b 56
+  s_2c197bf16edba5::t_8c96f3dc62e34d 57-59,61
+  s_2c197bf16edba5::t_050e63969ae267 76-79,88
+ui/job-usage-data.js
+  s_2c197bf16edba5::t_fb12222595b6dd 10,53-58
+  s_2c197bf16edba5::t_0b62136d053c97 17,46,50
+  s_2c197bf16edba5::t_1e3aa2ac275969 27-30,32,47-49,51-52
+ui/locales/de.json
+  s_2c197bf16edba5::t_fb12222595b6dd 339-342
+database_booking.go
+  s_2c197bf16edba5::t_050e63969ae267 49
+routes.go
+  s_2c197bf16edba5::t_14eb8c296c5b2b 10,28-29,86,316,318-320,390-400,424-433,502,519-520
+  s_2c197bf16edba5::t_050e63969ae267 253-254
+  s_2c197bf16edba5::t_9edddafa8c97af 501,503-505,522
+  s_2c197bf16edba5::t_97e9e7a0713589 521
+ui/job-usage.test.mjs
+  s_2c197bf16edba5::t_1e3aa2ac275969 4,86-88,92,98,114
+  s_2c197bf16edba5::t_c6bb3fceb7424b 81-85,89-91,93-97,99-113,115-116
+ui/Page.svelte
+  s_2c197bf16edba5::t_c6bb3fceb7424b 1029,1031
+  s_2c197bf16edba5::t_fb12222595b6dd 2,751-758,850-851,1017-1020,1030
+backup.go
+  s_2c197bf16edba5::t_14eb8c296c5b2b 243
+  s_2c197bf16edba5::t_c6bb3fceb7424b 266,333-337
+  s_2c197bf16edba5::t_caa4a84142e662 338
+booking.go
+  s_2c197bf16edba5::t_050e63969ae267 23,25,27,85-88
+internal/booking/history.go
+  s_2c197bf16edba5::t_050e63969ae267 38
+  s_2c197bf16edba5::t_14eb8c296c5b2b 20
+corrections_test.go
+  s_2c197bf16edba5::t_7ab05854c239a5 1-16,18-85,90-115,125-157,198,205-210,260
+  s_2c197bf16edba5::t_4b73239d98186e 158-168,170-184,200-204
+  s_2c197bf16edba5::t_9edddafa8c97af 86-89,169,185-197,199
+  s_2c197bf16edba5::t_c6bb3fceb7424b 17,116-124,211-259
+correction_statistics.go
+  s_2c197bf16edba5::t_8c96f3dc62e34d 1-25,30-34,39-41,49-54,61,63,65-67,71-72,82-87
+  s_2c197bf16edba5::t_14eb8c296c5b2b 26-29,35-38,42-48,55-60,62,64,68-70,75-81
+  s_2c197bf16edba5::t_9edddafa8c97af 73-74
+endpoints.go
+  s_2c197bf16edba5::t_050e63969ae267 185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f05484136bbecfc8386e6ed544b92e2d7db699e4",
+  "prompts": {},
+  "sessions": {
+    "s_2c197bf16edba5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2baa1-35bd-7cf2-a6ec-ef181ce7974f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Hale <nebhale@nebhale.com>"
+    }
+  }
+}

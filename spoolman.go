@@ -35,6 +35,8 @@ type spoolman struct {
 	profiles          sync.Map
 	inventoryOK       atomic.Bool
 	retirementSweep   atomic.Int64
+	backfillRunning   atomic.Bool
+	backfillPending   map[string]string // position key -> printer, owned by the backfill worker
 }
 
 type spool = spoolmanapi.Spool

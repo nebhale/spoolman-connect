@@ -58,6 +58,10 @@ func (observedTrackingFleet) Jobs(context.Context, deviceapi.JobsParams) (device
 	return deviceapi.Jobs{}, nil
 }
 
+func (observedTrackingFleet) JobHistory(context.Context, deviceapi.JobHistoryParams) (deviceapi.JobPage, error) {
+	return deviceapi.JobPage{}, nil
+}
+
 func (f observedTrackingFleet) List(context.Context, deviceapi.ListParams) (deviceapi.Page, error) {
 	f.listed <- struct{}{}
 	return deviceapi.Page{}, nil

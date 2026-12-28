@@ -20,6 +20,10 @@ func (testPrinterService) Jobs(context.Context, deviceapi.JobsParams) (deviceapi
 	return deviceapi.Jobs{}, nil
 }
 
+func (testPrinterService) JobHistory(context.Context, deviceapi.JobHistoryParams) (deviceapi.JobPage, error) {
+	return deviceapi.JobPage{}, nil
+}
+
 func (s testPrinterService) List(_ context.Context, args deviceapi.ListParams) (deviceapi.Page, error) {
 	printers := s.printers
 	if args.Principal == "limited" {

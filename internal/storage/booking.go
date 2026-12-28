@@ -30,11 +30,25 @@ func (w *Write) insertHistory(key string, id int64, raw string) error {
 // ResolveJob relabels earlier bookings in the transaction saving the first
 // resolved baseline. Leave the debit amounts and daily statistics untouched.
 func (w *Write) ResolveJob(key, local, job string) error {
+	return w.resolveJob(key, local, job, nil)
+}
+
+func (w *Write) ResolveBooking(key, local, job string, id int64) error {
+	return w.resolveJob(key, local, job, &id)
+}
+
+func (w *Write) resolveJob(key, local, job string, id *int64) error {
 	body := "json_set(body, '$.job', $1)"
 	if w.postgres {
 		body = "jsonb_set(body::jsonb, '{job}', to_jsonb($1::text))::text"
 	}
-	_, err := w.tx.ExecContext(w.ctx, "UPDATE spoolman_history SET job=$1,body="+body+" WHERE position=$2 AND job=$3", job, key, local)
+	query := "UPDATE spoolman_history SET job=$1,body=" + body + " WHERE position=$2 AND job=$3"
+	args := []any{job, key, local}
+	if id != nil {
+		query += " AND id=$4"
+		args = append(args, *id)
+	}
+	_, err := w.tx.ExecContext(w.ctx, query, args...)
 	return err
 }
 

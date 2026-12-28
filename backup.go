@@ -1079,6 +1079,9 @@ func (m *module) activateDatabaseRestore(ctx context.Context, b backupData, assi
 			if err := saveDatabasePosition(tx, key, a); err != nil {
 				return err
 			}
+			if err := tx.ResetJobBackfill(key); err != nil {
+				return err
+			}
 		}
 		return tx.SetMetadata(preferencesFile, string(raw))
 	}); err != nil {

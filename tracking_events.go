@@ -268,6 +268,7 @@ func (m *module) follow(ctx context.Context) {
 					cleanup, stop := context.WithTimeout(ctx, 30*time.Second)
 					defer stop()
 					m.checkRetiredPrinters(cleanup, current, devices)
+					m.backfillJobs(ctx, current, devices)
 				}
 			})
 		}

@@ -10,6 +10,7 @@ import (
 	"log"
 	"math"
 	"net"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,11 +28,15 @@ type assignment = positionstate.Assignment
 
 var errBookingQueued = errors.New("waiting for Spoolman connection")
 
-func jobReading(d deviceapi.Device, tool *connectorapi.Tool) *reading {
-	r := readingFor(tool)
+var connectJobID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// Job events wake the sampler, but can be replayed or coalesced. Read the
+// host's current and last rows once per printer, including on a fleet sweep.
+// Never associate a sample with a later print that reused the machine ID.
+func (m *module) printAt(ctx context.Context, d deviceapi.Device, principal string, observed int64) *printReading {
 	id := string(d.State[connectorapi.JobIDPath])
-	if r == nil || id == "" || id == "null" || id == `""` {
-		return r
+	if !d.Connected || id == "" || id == "null" || id == `""` {
+		return nil
 	}
 	var state string
 	_ = json.Unmarshal(d.State[connectorapi.JobStatePath], &state)
@@ -43,7 +48,42 @@ func jobReading(d deviceapi.Device, tool *connectorapi.Tool) *reading {
 	}
 	var deviceState string
 	_ = json.Unmarshal(d.State["/state"], &deviceState)
-	r.Job = &printReading{ID: id, Name: name, Active: activeJobState(state) || activeJobState(deviceState)}
+	job := &printReading{ID: id, Name: name, Active: activeJobState(state) || activeJobState(deviceState)}
+	rpc, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	jobs, err := m.fleet.Jobs(rpc, deviceapi.JobsParams{ID: d.ID, Principal: principal})
+	if err != nil {
+		return job
+	}
+	run := jobs.Current
+	if !job.Active && run == nil {
+		run = jobs.Last
+	}
+	if run != nil && run.DeviceJobID == machineJobID(id) && connectJobID.MatchString(run.ID) &&
+		!run.Started.IsZero() && run.Started.UnixNano() <= observed {
+		job.RunID, job.RunStart = run.ID, run.Started.UnixNano()
+		if run.Ended != nil {
+			job.RunEnd = run.Ended.UnixNano()
+		}
+	}
+	return job
+}
+
+func machineJobID(raw string) string {
+	var text string
+	if json.Unmarshal([]byte(raw), &text) == nil {
+		return text
+	}
+	return strings.TrimSpace(raw)
+}
+
+func jobReading(tool *connectorapi.Tool, print *printReading) *reading {
+	r := readingFor(tool)
+	if r != nil && print != nil {
+		// Advance timestamps each tool independently.
+		job := *print
+		r.Job = &job
+	}
 	return r
 }
 
@@ -118,6 +158,7 @@ func (m *module) samplePositions(ctx context.Context, s *spoolman, devices []dev
 		if d.Retired {
 			continue
 		}
+		print := m.printAt(ctx, d, "", started)
 		for _, tool := range positions(d) {
 			select {
 			case parallel <- struct{}{}:
@@ -126,7 +167,7 @@ func (m *module) samplePositions(ctx context.Context, s *spoolman, devices []dev
 			}
 			var r *reading
 			if d.Connected {
-				r = jobReading(d, tool)
+				r = jobReading(tool, print)
 			}
 			workers.Go(func() {
 				defer func() { <-parallel }()

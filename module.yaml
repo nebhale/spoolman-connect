@@ -13,6 +13,7 @@ require:
   core: ">=0.1.0-beta.4"
   core-device.list: "*"
   core-device.get: "*"
+  core-device.jobs: "*"
   core-access.check: "*"
   core-bus.subscribe: "*"
 openapi: openapi.json

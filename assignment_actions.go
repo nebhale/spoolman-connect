@@ -74,6 +74,7 @@ func (m *module) resolvePositionBooking(w http.ResponseWriter, ctx context.Conte
 }
 
 func (m *module) validatePositionSwitch(w http.ResponseWriter, ctx context.Context, principal string, body change, a assignment) (assignment, bool) {
+	observed := time.Now().UnixNano()
 	d, err := m.fleet.Get(ctx, deviceapi.GetParams{ID: body.Device, Principal: principal})
 	if err != nil {
 		logFailure("assignment_device_read_failed", err, "device=%q tool=%q", body.Device, body.Tool)
@@ -88,7 +89,7 @@ func (m *module) validatePositionSwitch(w http.ResponseWriter, ctx context.Conte
 		if string(t.ID) == body.Tool {
 			found = true
 			if d.Connected {
-				current = jobReading(d, t)
+				current = jobReading(t, m.printAt(ctx, d, principal, observed))
 			}
 			break
 		}

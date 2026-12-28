@@ -18,9 +18,25 @@ type Reading struct {
 
 type PrintReading struct {
 	ID      string `json:"id"`
+	RunID   string `json:"run_id,omitempty"`
 	Name    string `json:"name"`
 	Active  bool   `json:"active"`
 	Started int64  `json:"started,omitempty"`
+	// The host can publish the run after the first counter observation.
+	// Its time window is only needed while matching that earlier baseline.
+	RunStart int64 `json:"-"`
+	RunEnd   int64 `json:"-"`
+}
+
+func (p *PrintReading) continues(previous *PrintReading) bool {
+	if previous == nil || !previous.Active || previous.Started <= 0 || previous.ID != p.ID {
+		return false
+	}
+	if previous.RunID == p.RunID {
+		return true
+	}
+	return previous.RunID == "" && p.RunStart > 0 && previous.Started >= p.RunStart &&
+		(p.RunEnd == 0 || previous.Started <= p.RunEnd)
 }
 
 type OpenUsage struct {
@@ -76,8 +92,7 @@ func Advance(a Assignment, r *Reading, now func() time.Time) (Assignment, bool) 
 	previous := a.Baseline
 	var printKey string
 	if r.Job != nil {
-		if previous != nil && previous.Job != nil && previous.Job.Active && previous.Job.Started > 0 &&
-			previous.Job.ID == r.Job.ID {
+		if previous != nil && r.Job.continues(previous.Job) {
 			r.Job.Started = previous.Job.Started
 			printKey = strconv.FormatInt(r.Job.Started, 10)
 		} else if r.Job.Active {
@@ -112,6 +127,15 @@ func Advance(a Assignment, r *Reading, now func() time.Time) (Assignment, bool) 
 		return a, false
 	}
 	a.Baseline = r
+	var job string
+	if printKey != "" {
+		// Keep the local timestamp as the open-usage key for retention and
+		// manual bookings. Connect's UUID groups tools across the same run.
+		job = r.Job.RunID
+		if job == "" {
+			job = r.Job.ID + "/" + printKey
+		}
+	}
 	if a.SpoolID == 0 {
 		if printKey == "" || printKey == "0" {
 			a.Unassigned += r.MM - previous.MM
@@ -125,14 +149,14 @@ func Advance(a Assignment, r *Reading, now func() time.Time) (Assignment, bool) 
 				entry.Name = previous.Job.Name
 			}
 			entry.MM += r.MM - previous.MM
-			entry.Job = r.Job.ID + "/" + printKey
+			entry.Job = job
 			a.Prints[printKey] = entry
 		}
 		return a, true
 	}
 	a.Pending = r.MM - previous.MM
 	if printKey != "" {
-		a.PendingPrint = OpenUsage{Job: r.Job.ID + "/" + printKey, Name: r.Job.Name}
+		a.PendingPrint = OpenUsage{Job: job, Name: r.Job.Name}
 		if a.PendingPrint.Name == "" {
 			a.PendingPrint.Name = previous.Job.Name
 		}
@@ -144,7 +168,7 @@ func samePrint(a, b *PrintReading) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.ID == b.ID && a.Active == b.Active && a.Name == b.Name
+	return a.ID == b.ID && a.RunID == b.RunID && a.Active == b.Active && a.Name == b.Name
 }
 
 func (a Assignment) DebitSpool() int {

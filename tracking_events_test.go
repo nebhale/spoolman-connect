@@ -50,6 +50,7 @@ func (feed controlledTrackingFeed) Subscribe(ctx context.Context, _ busapi.Subsc
 }
 
 type observedTrackingFleet struct {
+	testPrinterService
 	listed chan struct{}
 	read   chan string
 }

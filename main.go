@@ -42,6 +42,7 @@ func (stdio) Close() error                { return os.Stdin.Close() }
 type printerService interface {
 	List(context.Context, deviceapi.ListParams) (deviceapi.Page, error)
 	Get(context.Context, deviceapi.GetParams) (deviceapi.Device, error)
+	Jobs(context.Context, deviceapi.JobsParams) (deviceapi.Jobs, error)
 }
 
 type permissionService interface {

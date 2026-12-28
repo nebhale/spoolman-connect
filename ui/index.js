@@ -1,3 +1,5 @@
+import JobUsage from './job-usage-view.js';
+import { createJobUsage } from './job-usage.js';
 import Page from './page.js';
 import Preflight from './preflight.js';
 import PrinterCard from './printer-card.js';
@@ -38,6 +40,13 @@ export default function register(host) {
   });
   host.register.printSection('filament-preflight', (anchor, props) => Preflight(anchor, {
     host, inventory, get fileRef() { return props.fileRef; },
+  }));
+  const subscribe = createJobUsage(host, inventory);
+  host.register.jobColumn('job-filament', (anchor, props) => JobUsage(anchor, {
+    host, subscribe, get jobId() { return props.jobId; },
+  }));
+  host.register.jobSection('job-filament-usage', (anchor, props) => JobUsage(anchor, {
+    host, subscribe, detail: true, get jobId() { return props.jobId; },
   }));
   host.register.page('spools', (anchor) => Page(anchor, { host, inventory }));
   host.register.card('filament-usage', (anchor) => UsageStatistics(anchor, {host, inventory, variant: 'compact'}));

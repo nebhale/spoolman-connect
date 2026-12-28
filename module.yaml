@@ -77,6 +77,12 @@ ui:
     print_section:
       - id: filament-preflight
         title: Spoolman Connect
+    job_column:
+      - id: job-filament
+        title: Filament
+    job_section:
+      - id: job-filament-usage
+        title: Filament usage
     device_file_action:
       - id: print-spoolman
         title: Print with Spoolman

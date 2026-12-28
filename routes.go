@@ -24,6 +24,7 @@ import (
 )
 
 type position struct {
+	Measured            []measuredUsage      `json:"measured,omitempty"`
 	TagFullWeight       *float64             `json:"tag_full_weight,omitempty"`
 	TagNominal          bool                 `json:"tag_nominal,omitempty"`
 	Device              string               `json:"device"`
@@ -248,6 +249,11 @@ func (s *spoolman) spoolInUseContext(ctx context.Context, id int) (bool, error) 
 		if a.SpoolID == id || (a.Pending > 0 && a.PendingSpool == id) {
 			return true, nil
 		}
+		for _, m := range a.Measured {
+			if m.SpoolID == id {
+				return true, nil
+			}
+		}
 	}
 	return false, nil
 }
@@ -273,8 +279,9 @@ func (m *module) listPositions(w http.ResponseWriter, r *http.Request) {
 	for _, d := range devices {
 		var state string
 		_ = json.Unmarshal(d.State["/state"], &state)
-		printing := d.Connected && activeJobState(state)
-		paused := printing && strings.EqualFold(state, "PAUSED")
+		replacing := replacementPause(d, state)
+		printing := d.Connected && (activeJobState(state) || replacing)
+		paused := printing && (strings.EqualFold(state, "PAUSED") || replacing)
 		tools := positions(d)
 		tree := connectorapi.ReadTools(d.State)
 		if len(tools) == 0 {
@@ -305,6 +312,7 @@ func (m *module) listPositions(w http.ResponseWriter, r *http.Request) {
 				row.PendingRetried = a.Attempt != nil && a.Attempt.Retried
 				row.PendingLastUsedHint = a.Attempt != nil && a.Attempt.UsedSinceAttempt
 				row.Prints = a.Prints
+				row.Measured = a.Measured
 				if row.PendingSpool == 0 && a.Pending > 0 {
 					row.PendingSpool = a.SpoolID
 				}

@@ -17,6 +17,7 @@ type Attempt struct {
 }
 
 type Entry struct {
+	Section int       `json:"section,omitempty"`
 	Job     string    `json:"job,omitempty"`
 	Name    string    `json:"name,omitempty"`
 	SpoolID int       `json:"spool_id"`
@@ -31,7 +32,7 @@ type Entry struct {
 func Merge(previous []Entry, entry Entry) []Entry {
 	history := slices.Clone(previous)
 	for i, old := range history {
-		if entry.Job != "" && entry.Job == old.Job && entry.SpoolID == old.SpoolID &&
+		if entry.Job != "" && entry.Job == old.Job && entry.Section == old.Section && entry.SpoolID == old.SpoolID &&
 			entry.State == old.State && entry.Retried == old.Retried && entry.Reason == old.Reason {
 			entry.MM += old.MM
 			if old.Grams > 0 && entry.Grams > 0 {

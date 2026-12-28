@@ -1,5 +1,5 @@
 <script>
-  import { jobUsage } from './job-usage-data.js';
+  import { jobUsage, sectionRows } from './job-usage-data.js';
   import { filamentMass, toolLabel } from './filament.js';
   import SpoolIcon from './spool-icon.js';
   let {host, inventory, jobId, compact = false} = $props();
@@ -8,7 +8,9 @@
   let data = $state.raw({rows:[], spools:[], loading:true});
   $effect(() => inventory.subscribe((snapshot) => { data = snapshot; }));
   const lines = $derived(data.positionsError || !jobId ? [] : jobUsage(inventory.readJobIndex(data.rows), jobId));
-  const settled = $derived(lines.filter((entry) => entry.status !== 'needsReview' && entry.status !== 'toBook'));
+  const isOpen = (entry) => ['needsReview','toBook','jobWaiting'].includes(entry.status);
+  const settled = $derived(lines.filter((entry) => !isOpen(entry)));
+  const sections = $derived(!compact && lines.some((entry) => entry.section > 1) ? sectionRows(lines) : []);
   const unsettled = $derived(lines.length > settled.length);
   const tools = $derived([...Map.groupBy(lines, (entry) => entry.tool)]);
   const spools = $derived([...new Set(settled.map((entry) => entry.spoolID).filter(Boolean))]);
@@ -62,35 +64,64 @@
         <h3>{t('jobFilamentUsage')}</h3>
         {#if settled.length}<div><small>{t('jobRecordedTotal')}</small><strong>{amount(settled)}</strong></div>{/if}
       </div>
-      <div class="job-tools">
-        {#each tools as [tool, entries] (tool)}
-          <section class="tool-group" aria-label={toolLabel(t, tool)}>
-            <h4>{toolLabel(t, tool)}</h4>
-            <ul>
-              {#each entries as entry}
-                {@const assigned = spool(entry.spoolID)}
-                {@const open = entry.status === 'needsReview' || entry.status === 'toBook'}
-                <li>
-                  <div class="spool-identity">
-                    {#if assigned}<SpoolIcon filament={assigned.filament} {t} />{/if}
-                    <div class="spool-meta">
-                      <strong>{spoolName(entry.spoolID)}</strong>
-                      {#if assigned}<small>{assigned.id}{assigned.filament?.material ? ' · ' + assigned.filament.material : ''}</small>{/if}
-                    </div>
-                  </div>
-                  <div class="tool-use">
-                    <strong>{amount([entry])}</strong>
-                    <span class="status" class:open>{t(open ? entry.status : 'booking_' + entry.status)}</span>
-                  </div>
-                </li>
+      {#if sections.length}
+        <div class="section-table">
+          <table aria-label={t('jobFilamentUsage')}>
+            <thead><tr>
+              <th scope="col">{t('jobSection')}</th>
+              {#each tools as [tool]}<th scope="col">{toolLabel(t, tool)}</th>{/each}
+            </tr></thead>
+            <tbody>
+              {#each sections as section (section.number)}
+                <tr>
+                  <th scope="row">{section.number || t('jobAggregate')}</th>
+                  {#each tools as [tool]}
+                    <td>
+                      {#each section.cells.get(tool) ?? [] as entry}
+                        {@render usage(entry)}
+                      {:else}
+                        <small>—</small>
+                      {/each}
+                    </td>
+                  {/each}
+                </tr>
               {/each}
-            </ul>
-          </section>
-        {/each}
-      </div>
+            </tbody>
+          </table>
+        </div>
+      {:else}
+        <div class="job-tools">
+          {#each tools as [tool, entries] (tool)}
+            <section class="tool-group" aria-label={toolLabel(t, tool)}>
+              <h4>{toolLabel(t, tool)}</h4>
+              {#each entries as entry}
+                {@render usage(entry)}
+              {/each}
+            </section>
+          {/each}
+        </div>
+      {/if}
     {/if}
   </section>
 {/if}
+
+{#snippet usage(entry)}
+  {@const assigned = spool(entry.spoolID)}
+  {@const open = isOpen(entry)}
+  <div class="usage">
+    <div class="spool-identity">
+      {#if assigned}<SpoolIcon filament={assigned.filament} {t} />{/if}
+      <div class="spool-meta">
+        <strong>{spoolName(entry.spoolID)}</strong>
+        {#if assigned}<small>#{assigned.id}{assigned.filament?.material ? ' · ' + assigned.filament.material : ''}</small>{/if}
+      </div>
+    </div>
+    <div class="tool-use">
+      <strong>{amount([entry])}</strong>
+      <span class="status" class:open>{t(open ? entry.status : 'booking_' + entry.status)}</span>
+    </div>
+  </div>
+{/snippet}
 
 <style>
   .job-cell { display:grid; gap:.2rem; text-align:start; min-width:6rem; max-width:13rem; }
@@ -110,8 +141,16 @@
   .tool-group { min-width:0; border:1px solid var(--border,#8884); border-radius:.65rem; }
   .tool-group h4 { padding:.55rem .85rem; background:var(--muted,#8881); border-radius:.65rem .65rem 0 0;
     font-size:.85rem; }
-  .tool-group ul { margin:0; padding:0; list-style:none; }
-  .job-tools li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.45rem .9rem; align-items:center;
+  .section-table { overflow-x:auto; border:1px solid var(--border,#8884); border-radius:.65rem; }
+  table { width:100%; border-collapse:collapse; text-align:start; }
+  th, td { padding:.6rem .8rem; text-align:start; }
+  th { font-size:.85rem; white-space:nowrap; background:var(--muted,#8881); }
+  tbody tr, td .usage + .usage { border-top:1px solid var(--border,#8884); }
+  td { vertical-align:top; min-width:11rem; }
+  td .usage { display:grid; gap:.4rem; }
+  td .usage + .usage { margin-top:.6rem; padding-top:.6rem; }
+  td .tool-use { margin:0; justify-items:start; }
+  .tool-group .usage { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.45rem .9rem; align-items:center;
     padding:.75rem .85rem; border-top:1px solid var(--border,#8884); }
   .spool-identity { display:flex; align-items:center; gap:.55rem; min-width:0; }
   .spool-identity { --spool-icon-size:2rem; }

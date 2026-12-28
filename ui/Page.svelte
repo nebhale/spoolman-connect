@@ -192,7 +192,7 @@
     .sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))));
   const recentPrints = $derived(deviceId ? bookedGroups.filter((entries) => entries[0].row.device === deviceId) : bookedGroups);
   let historyRows = $derived([
-    ...reviewRows.map((row) => ({status:'needsReview', entries:[{row, name:row.pending_print?.name, mm:row.pending_mm,
+    ...reviewRows.map((row) => ({status:'needsReview', entries:[{row, section:row.pending_print?.section, name:row.pending_print?.name, mm:row.pending_mm,
       spool_id:row.pending_spool_id || row.spool_id}]})),
     ...unbookedPrints.map((entries) => ({status:'toBook', entries})),
     ...recentPrints.map((entries) => ({status:'recentBookings', entries})),
@@ -308,7 +308,7 @@
 
   function historyDate(entries) {
     const entry = entries[0];
-    return Date.parse(entry.at) || Number(entry.print || 0) / 1e6;
+    return Date.parse(entry.at) || Number(entry.print?.split('/')[0] || 0) / 1e6;
   }
 
   function groupConsumption(entries) {
@@ -824,7 +824,7 @@
                         {#if historyDate(entries)}<small>{printDate.format(historyDate(entries))}</small>{/if}
                       </td>
                     {/if}
-                    <td>{entry.row.name || entry.row.device}<small>{toolLabel(entry.row.tool)}</small></td>
+                    <td>{entry.row.name || entry.row.device}<small>{toolLabel(entry.row.tool)}{#if entry.section} · {t('jobSection')} {entry.section}{/if}</small></td>
                     <td>
                       {#if bookedSpool}
                         <button type="button" class="filament-link history-spool" onclick={() => showDetails(bookedSpool)}>
@@ -1050,7 +1050,8 @@
             <div class="usage-row">
               <div class="usage-file">
                 <strong>{print ? usage.name || t('unnamedPrint') : t('unbookedUsage')}</strong>
-                {#if /^\d{19}$/.test(print)}<small class="muted">{printDate.format(Number(print) / 1e6)}</small>{/if}
+                {#if usage.section}<small>{t('jobSection')} {usage.section}</small>{/if}
+                {#if /^\d{19}$/.test(print.split('/')[0])}<small class="muted">{printDate.format(Number(print.split('/')[0]) / 1e6)}</small>{/if}
               </div>
               <span class="usage-length">{usageAmount(usage.mm, confirming === bookingKey ? bookingSpool : 0)}</span>
               <button type="button" aria-expanded={confirming === bookingKey} disabled={saving || connection !== 'ready'}

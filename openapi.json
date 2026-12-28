@@ -372,6 +372,7 @@
           "spool_id": {"type": "integer", "minimum": 0}, "pending_spool_id": {"type": "integer", "minimum": 0},
           "pending_mm": {"type": "number", "minimum": 0}, "unassigned_mm": {"type": "number", "minimum": 0},
           "pending_reason": {"type": "string"}, "pending_retried": {"type": "boolean"}, "pending_last_used_hint": {"type": "boolean"},
+          "measured": {"type":"array","description":"Unsent measurements waiting for a spool selection or an earlier deduction.","items":{"allOf":[{"$ref":"#/components/schemas/OpenUsage"},{"type":"object","properties":{"spool_id":{"type":"integer","minimum":0},"key":{"type":"string"}}}]}},
           "pending_print": {"$ref": "#/components/schemas/OpenUsage"},
           "open_prints": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/OpenUsage"}},
           "history": {"type": "array", "items": {"$ref": "#/components/schemas/BookedUsage"}},
@@ -379,14 +380,19 @@
           "assignment_version": {"type": "integer", "minimum": 0}
         }
       },
+      "PrintSection": {
+        "type": "integer", "minimum": 1,
+        "description": "One-based section of the print, shared across tools. Absent for older aggregates and usage outside a print."
+      },
       "OpenUsage": {
         "type": "object",
         "required": ["name", "mm"],
-        "properties": {"name": {"type": "string"}, "mm": {"type": "number", "minimum": 0}, "job": {"type": "string", "description": "Connect UUID when resolved, otherwise a local print key."}}
+        "properties": {"section":{"$ref":"#/components/schemas/PrintSection"}, "name": {"type": "string"}, "mm": {"type": "number", "minimum": 0}, "job": {"type": "string", "description": "Connect UUID when resolved, otherwise a local print key."}}
       },
       "BookedUsage": {
         "type": "object",
         "properties": {
+          "section": {"$ref":"#/components/schemas/PrintSection"},
           "job": {"type": "string", "description": "Connect UUID when resolved, otherwise a local print key."}, "name": {"type": "string"}, "spool_id": {"type": "integer", "minimum": 0},
           "mm": {"type": "number", "minimum": 0}, "grams": {"type": "number", "minimum": 0},
           "at": {"type": "string", "format": "date-time"}, "state": {"type": "string"},

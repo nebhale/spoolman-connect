@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bookedUsageGroups} from './booking-groups.js';
-import {indexJobUsage, jobUsage} from './job-usage-data.js';
+import {indexJobUsage, jobUsage, sectionRows} from './job-usage-data.js';
 
 import {filamentMass} from './filament.js';
 
@@ -49,4 +49,32 @@ test('outside-print history groups close bookings without crossing a print, spoo
 test('converts measured extrusion to grams only with a valid spool profile', () => {
   assert.equal(filamentMass(1000,{diameter:2,density:1}),Math.PI);
   assert.equal(filamentMass(1000,{diameter:2}),0);
+});
+
+test('each tool retains its own amounts across shared sections and repeated spools', () => {
+  const booked = (section, spool_id, mm) => ({job:first, section, spool_id, mm, state:'confirmed'});
+  const index = indexJobUsage([
+    {tool:'0', history:[booked(3,9,1000), booked(1,5,3600), booked(2,9,400), booked(2,9,800)]},
+    {tool:'1', history:[booked(1,12,800), booked(2,12,400), booked(3,12,1000)]},
+    {tool:'2', history:[booked(2,17,500)]},
+  ]);
+  const lines = jobUsage(index, first);
+  assert.equal(lines.reduce((total, entry) => total + entry.mm, 0), 8500);
+  const rows = sectionRows(lines);
+  assert.deepEqual(rows.map(({number}) => number), [1,2,3]);
+  assert.deepEqual(rows.map(({cells}) => ['0','1','2'].map(id => cells.get(id)?.[0].mm)), [
+    [3600,800,undefined], [1200,400,500], [1000,1000,undefined],
+  ]);
+});
+
+test('measured, open and pending usage stay distinct from settled sections', () => {
+  const lines = jobUsage(indexJobUsage([{tool:'0',
+    history:[{job:first,section:1,spool_id:5,mm:10,state:'confirmed'}],
+    pending_mm:15,pending_print:{job:first,section:2},pending_spool_id:5,
+    measured:[{job:first,section:3,spool_id:5,mm:20}],
+    open_prints:{key:{job:first,section:4,mm:25}},
+  }]), first);
+  assert.deepEqual(lines.map(({section,status,mm}) => [section,status,mm]), [
+    [1,'confirmed',10], [2,'needsReview',15], [3,'jobWaiting',20], [4,'toBook',25],
+  ]);
 });

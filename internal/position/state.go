@@ -10,18 +10,24 @@ import (
 )
 
 type Reading struct {
-	MM    float64       `json:"mm"`
-	Epoch int64         `json:"epoch"`
-	Tag   string        `json:"tag,omitempty"`
-	Job   *PrintReading `json:"job,omitempty"`
+	Missing    bool          `json:"missing,omitempty"`
+	NoBaseline bool          `json:"no_baseline,omitempty"`
+	MM         float64       `json:"mm"`
+	Epoch      int64         `json:"epoch"`
+	Tag        string        `json:"tag,omitempty"`
+	Job        *PrintReading `json:"job,omitempty"`
 }
 
 type PrintReading struct {
-	ID        string `json:"id"`
-	ConnectID string `json:"connect_id,omitempty"`
-	Name      string `json:"name"`
-	Active    bool   `json:"active"`
-	Started   int64  `json:"started,omitempty"`
+	Section     int    `json:"section,omitempty"`
+	Replacement string `json:"-"`
+	Paused      bool   `json:"-"`
+	Changing    bool   `json:"changing,omitempty"`
+	ID          string `json:"id"`
+	ConnectID   string `json:"connect_id,omitempty"`
+	Name        string `json:"name"`
+	Active      bool   `json:"active"`
+	Started     int64  `json:"started,omitempty"`
 }
 
 func (p *PrintReading) continues(previous *Reading) bool {
@@ -40,12 +46,15 @@ func (p *PrintReading) bookingKey() string {
 }
 
 type OpenUsage struct {
-	Name string  `json:"name"`
-	MM   float64 `json:"mm"`
-	Job  string  `json:"job,omitempty"`
+	Section int     `json:"section,omitempty"`
+	Name    string  `json:"name"`
+	MM      float64 `json:"mm"`
+	Job     string  `json:"job,omitempty"`
 }
 
 type Assignment struct {
+	Measured                  []Measured           `json:"measured,omitempty"`
+	Checkpoints               []Checkpoint         `json:"checkpoints,omitempty"`
 	ScopeID, DeviceID, ToolID string               `json:"-"`
 	SchemaVersion             int                  `json:"schema_version,omitempty"`
 	ConnectionID              string               `json:"connection_id,omitempty"`
@@ -69,8 +78,8 @@ type Assignment struct {
 	Revision                  uint64               `json:"assignment_version"`
 }
 
-// ResolveJob links the current print's provisional usage even if a pending
-// debit prevents advancing its counter. The caller updates stored history
+// ResolveJob links the current print's provisional usage across all sections,
+// including unsent and pending deductions. The caller updates stored history
 // under the returned local key in the same transaction as the baseline.
 func (a *Assignment) ResolveJob(r *Reading) string {
 	if r == nil || r.Job == nil || r.Job.ConnectID == "" || !r.Job.continues(a.Baseline) || a.Baseline.Job.ConnectID != "" {
@@ -82,58 +91,124 @@ func (a *Assignment) ResolveJob(r *Reading) string {
 	if a.PendingPrint.Job == local {
 		a.PendingPrint.Job = print.ConnectID
 	}
-	key := strconv.FormatInt(print.Started, 10)
-	if entry, ok := a.Prints[key]; ok && entry.Job == local {
-		entry.Job = print.ConnectID
-		a.Prints[key] = entry
+	for key, entry := range a.Prints {
+		if entry.Job == local {
+			entry.Job = print.ConnectID
+			a.Prints[key] = entry
+		}
+	}
+	for i := range a.Measured {
+		if a.Measured[i].Job == local {
+			a.Measured[i].Job = print.ConnectID
+		}
+	}
+	for i := range a.Checkpoints {
+		if a.Checkpoints[i].Job == local {
+			a.Checkpoints[i].Job = print.ConnectID
+		}
 	}
 	return local
 }
 
 func SwitchAssignment(a Assignment, nextSpool int, current *Reading, assignedAt int64, now func() time.Time) Assignment {
 	if current != nil {
-		oldSpool := a.SpoolID
 		if previous := a.Baseline; previous != nil && previous.Epoch == current.Epoch && previous.Tag == current.Tag {
 			current.MM = max(current.MM, previous.MM)
 		}
 		a, _ = Advance(a, current, now)
 		if a.Pending > 0 {
-			a.PendingSpool = oldSpool
+			a.PendingSpool = a.DebitSpool()
+		}
+		// A reading at the prompt closes the old section. Later extrusion
+		// during this pause belongs to the spool selected here.
+		if current.Job != nil && current.Job.Changing {
+			for i, m := range a.Measured {
+				if a.awaitingSelection(m) {
+					a.Measured[i].SpoolID = nextSpool
+				}
+			}
+			current.Job.Changing = false
 		}
 	}
 	a.SpoolID, a.Baseline, a.Assigned = nextSpool, current, assignedAt
+	a.prepareBooking()
 	a.Revision++
 	return a
 }
 
 func Advance(a Assignment, r *Reading, now func() time.Time) (Assignment, bool) {
-	if a.Pending > 0 {
+	// Outside a print the existing continuous baseline can catch up after
+	// review. Inside a print capture each section even if the debit is held.
+	if a.Pending > 0 && r.Job == nil && (a.Baseline == nil || a.Baseline.Job == nil) {
 		return a, false
 	}
+	previousSpool := a.DebitSpool()
+	next, changed := a.measure(r, now)
+	if a.Pending > 0 && next.SpoolID != a.SpoolID {
+		next.PendingSpool = previousSpool
+	}
+	if r.Job != nil && r.Job.Active && r.Job.Replacement != "" {
+		if split, created := next.checkpoint(r, now); created {
+			next, changed = split, true
+		}
+	}
+	prepared := next.prepareBooking()
+	return next, changed || prepared
+}
+
+func (a Assignment) measure(r *Reading, now func() time.Time) (Assignment, bool) {
 	previous := a.Baseline
 	var printKey string
 	if r.Job != nil {
 		if r.Job.continues(previous) {
 			r.Job.Started = previous.Job.Started
+			r.Job.Section = previous.Job.Section
+			r.Job.Changing = previous.Job.Changing && r.Job.Paused
 			if r.Job.ConnectID == "" {
 				// Terminal readings and paused spool switches use the stored ID.
 				r.Job.ConnectID = previous.Job.ConnectID
 			}
-			printKey = strconv.FormatInt(r.Job.Started, 10)
+			printKey = r.Job.openKey()
 		} else if r.Job.Active {
 			if r.Job.Started == 0 {
 				r.Job.Started = now().UnixNano()
 			}
 			a.LastPrint = max(r.Job.Started, a.LastPrint+1)
 			r.Job.Started = a.LastPrint
+			r.Job.Section = 1
+			// A restore clears counter baselines but retains the section
+			// numbers for a run Connect can still identify.
+			if r.Job.ConnectID != "" {
+				for i := len(a.Checkpoints) - 1; i >= 0; i-- {
+					if a.Checkpoints[i].Job == r.Job.ConnectID {
+						r.Job.Section = a.Checkpoints[i].Section
+						break
+					}
+				}
+			}
 		}
 	}
-	if previous == nil || previous.Epoch != r.Epoch || previous.Tag != r.Tag {
-		// A different identified spool needs an explicit assignment.
-		if previous != nil && previous.Tag != r.Tag {
-			if previous.Epoch == r.Epoch {
-				a.Unassigned += max(0, r.MM-previous.MM)
+	if r.Missing {
+		r.NoBaseline = previous == nil || previous.NoBaseline
+		if previous != nil {
+			r.MM, r.Epoch, r.Tag = previous.MM, previous.Epoch, previous.Tag
+		}
+		return a, false
+	}
+	if previous == nil || previous.NoBaseline {
+		a.Baseline = r
+		return a, true
+	}
+	if previous.Missing || previous.Epoch != r.Epoch || previous.Tag != r.Tag {
+		// Keep a measurable interval across a missing checkpoint or tag
+		// change for review. Never subtract across counter resets.
+		if previous.Epoch == r.Epoch {
+			a.Unassigned += max(0, r.MM-previous.MM)
+			if previous.Tag == r.Tag {
+				r.MM = max(r.MM, previous.MM)
 			}
+		}
+		if previous.Tag != r.Tag {
 			if a.SpoolID > 0 {
 				a.Revision++
 			}
@@ -152,30 +227,17 @@ func Advance(a Assignment, r *Reading, now func() time.Time) (Assignment, bool) 
 		return a, false
 	}
 	a.Baseline = r
-	if a.SpoolID == 0 {
-		if printKey == "" || printKey == "0" {
-			a.Unassigned += r.MM - previous.MM
-		} else {
-			if a.Prints == nil {
-				a.Prints = make(map[string]OpenUsage)
-			}
-			entry := a.Prints[printKey]
-			entry.Name = r.Job.Name
-			if entry.Name == "" {
-				entry.Name = previous.Job.Name
-			}
-			entry.MM += r.MM - previous.MM
-			entry.Job = r.Job.bookingKey()
-			a.Prints[printKey] = entry
-		}
-		return a, true
-	}
-	a.Pending = r.MM - previous.MM
+	m := Measured{Key: printKey, SpoolID: a.SpoolID, OpenUsage: OpenUsage{MM: r.MM - previous.MM}}
 	if printKey != "" {
-		a.PendingPrint = OpenUsage{Job: r.Job.bookingKey(), Name: r.Job.Name}
-		if a.PendingPrint.Name == "" {
-			a.PendingPrint.Name = previous.Job.Name
+		m.Job, m.Name, m.Section = r.Job.bookingKey(), r.Job.Name, r.Job.Section
+		if m.Name == "" {
+			m.Name = previous.Job.Name
 		}
+	}
+	if m.SpoolID == 0 && !a.awaitingSelection(m) {
+		a.leaveOpen(m)
+	} else {
+		a.collect(m)
 	}
 	return a, true
 }
@@ -184,7 +246,7 @@ func samePrint(a, b *PrintReading) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.ID == b.ID && a.ConnectID == b.ConnectID && a.Active == b.Active && a.Name == b.Name
+	return a.ID == b.ID && a.ConnectID == b.ConnectID && a.Active == b.Active && a.Changing == b.Changing && a.Name == b.Name
 }
 
 func (a Assignment) DebitSpool() int {
@@ -196,7 +258,7 @@ func (a Assignment) DebitSpool() int {
 
 func (a Assignment) RecordBooking(state string, grams float64, at time.Time) Assignment {
 	entry := booking.Entry{
-		Job: a.PendingPrint.Job, Name: a.PendingPrint.Name, SpoolID: a.DebitSpool(),
+		Job: a.PendingPrint.Job, Name: a.PendingPrint.Name, Section: a.PendingPrint.Section, SpoolID: a.DebitSpool(),
 		MM: a.Pending, Grams: grams, At: at, State: state, Retried: a.Attempt != nil && a.Attempt.Retried,
 	}
 	if entry.Retried {

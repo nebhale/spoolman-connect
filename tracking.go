@@ -10,6 +10,7 @@ import (
 	"log"
 	"math"
 	"net"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -27,11 +28,10 @@ type assignment = positionstate.Assignment
 
 var errBookingQueued = errors.New("waiting for Spoolman connection")
 
-func jobReading(d deviceapi.Device, tool *connectorapi.Tool) *reading {
-	r := readingFor(tool)
+func printerJob(d deviceapi.Device) *printReading {
 	id := string(d.State[connectorapi.JobIDPath])
-	if r == nil || id == "" || id == "null" || id == `""` {
-		return r
+	if !d.Connected || id == "" || id == "null" || id == `""` {
+		return nil
 	}
 	var state string
 	_ = json.Unmarshal(d.State[connectorapi.JobStatePath], &state)
@@ -43,7 +43,79 @@ func jobReading(d deviceapi.Device, tool *connectorapi.Tool) *reading {
 	}
 	var deviceState string
 	_ = json.Unmarshal(d.State["/state"], &deviceState)
-	r.Job = &printReading{ID: id, Name: name, Active: activeJobState(state) || activeJobState(deviceState)}
+	return &printReading{ID: id, Name: name, Active: activeJobState(state) || activeJobState(deviceState)}
+}
+
+var connectJobID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+func machineJobID(raw string) string {
+	var id string
+	if json.Unmarshal([]byte(raw), &id) == nil {
+		return id
+	}
+	return strings.TrimSpace(raw)
+}
+
+type activeJob struct {
+	machine, id string
+	started     time.Time // first observation until Connect supplies its start
+}
+
+// The sampler serializes reads per printer. The live state may precede the
+// job store, so keep sampling until Connect supplies a matching UUID.
+func (m *module) resolveJob(ctx context.Context, device string, print *printReading, observed int64) {
+	if print == nil {
+		m.activeJobs.Delete(device)
+		return
+	}
+	value, _ := m.activeJobs.Load(device)
+	cached, _ := value.(activeJob)
+	machine := machineJobID(print.ID)
+	if !print.Active {
+		m.activeJobs.Delete(device)
+		if cached.machine != machine {
+			return
+		}
+	} else if cached.machine != machine {
+		cached = activeJob{machine: machine, started: time.Unix(0, observed)}
+		m.activeJobs.Store(device, cached)
+	}
+	if cached.id != "" {
+		print.ConnectID = cached.id
+		return
+	}
+
+	rpc, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	jobs, err := m.fleet.Jobs(rpc, deviceapi.JobsParams{ID: device})
+	if err != nil {
+		return
+	}
+	job := jobs.Current
+	if !print.Active && job == nil {
+		// A short print may already have settled before the next sample.
+		job = jobs.Last
+		if job == nil || job.Ended == nil || job.Ended.Before(cached.started) {
+			return
+		}
+	}
+	if job == nil || job.DeviceJobID != machine || !connectJobID.MatchString(job.ID) ||
+		job.Started.IsZero() || job.Started.UnixNano() > observed {
+		return
+	}
+	print.ConnectID = job.ID
+	if print.Active {
+		m.activeJobs.Store(device, activeJob{machine: machine, id: job.ID, started: job.Started})
+	}
+}
+
+func jobReading(tool *connectorapi.Tool, print *printReading) *reading {
+	r := readingFor(tool)
+	if r != nil && print != nil {
+		// Each tool advances its own baseline and local start time.
+		job := *print
+		r.Job = &job
+	}
 	return r
 }
 
@@ -118,6 +190,8 @@ func (m *module) samplePositions(ctx context.Context, s *spoolman, devices []dev
 		if d.Retired {
 			continue
 		}
+		print := printerJob(d)
+		m.resolveJob(ctx, d.ID, print, started)
 		for _, tool := range positions(d) {
 			select {
 			case parallel <- struct{}{}:
@@ -126,7 +200,7 @@ func (m *module) samplePositions(ctx context.Context, s *spoolman, devices []dev
 			}
 			var r *reading
 			if d.Connected {
-				r = jobReading(d, tool)
+				r = jobReading(tool, print)
 			}
 			workers.Go(func() {
 				defer func() { <-parallel }()
@@ -161,9 +235,11 @@ func (m *module) track(ctx context.Context, s *spoolman, device, tool string, r 
 	}
 	needsIdentity := exists && a.DeviceID == "" && s.database != nil
 	a.ScopeID, a.DeviceID, a.ToolID = endpointID(s.seed()), device, tool
+	local := a.ResolveJob(r)
 	if a.Pending > 0 {
-		if needsIdentity {
-			if err := s.saveContext(ctx, key, a, true); err != nil {
+		if needsIdentity || local != "" {
+			a.Version++
+			if err := s.savePosition(ctx, key, a, true, local); err != nil {
 				return err
 			}
 		}
@@ -183,7 +259,7 @@ func (m *module) track(ctx context.Context, s *spoolman, device, tool string, r 
 		r.Job.Started = started
 	}
 	next, changed := advance(a, r)
-	if !changed {
+	if !changed && local == "" {
 		if pruned || needsIdentity {
 			return s.saveContext(ctx, key, a, true)
 		}
@@ -191,7 +267,7 @@ func (m *module) track(ctx context.Context, s *spoolman, device, tool string, r 
 	}
 	// Persist intent and the new baseline before sending a non-idempotent debit.
 	next.Version++
-	err = s.saveContext(ctx, key, next, true)
+	err = s.savePosition(ctx, key, next, true, local)
 	if err != nil {
 		return err
 	}

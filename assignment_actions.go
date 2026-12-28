@@ -88,7 +88,7 @@ func (m *module) validatePositionSwitch(w http.ResponseWriter, ctx context.Conte
 		if string(t.ID) == body.Tool {
 			found = true
 			if d.Connected {
-				current = jobReading(d, t)
+				current = jobReading(t, printerJob(d))
 			}
 			break
 		}

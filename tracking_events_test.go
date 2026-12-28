@@ -26,10 +26,10 @@ func TestTrackingWindowFiltersAndCoalescesPrinterSignals(t *testing.T) {
 		trackingFrame("counter", event.TypeDeviceTelemetrySampled, "/tools/0.1/odometer_e"),
 		trackingFrame("job", event.TypeDeviceTelemetrySampled, "/tools/0/odometer_e"),
 	}})
-	if !signal.reconcile || len(signal.devices) != 2 || !signal.devices["job"] {
+	if !signal.reconcile || len(signal.devices) != 2 || !signal.devices["job"].urgent {
 		t.Fatalf("unexpected signal: %+v", signal)
 	}
-	if urgent, exists := signal.devices["counter"]; !exists || urgent {
+	if request, exists := signal.devices["counter"]; !exists || request.urgent {
 		t.Fatalf("counter update was missing or urgent: %+v", signal)
 	}
 }
@@ -52,6 +52,10 @@ func (feed controlledTrackingFeed) Subscribe(ctx context.Context, _ busapi.Subsc
 type observedTrackingFleet struct {
 	listed chan struct{}
 	read   chan string
+}
+
+func (observedTrackingFleet) Jobs(context.Context, deviceapi.JobsParams) (deviceapi.Jobs, error) {
+	return deviceapi.Jobs{}, nil
 }
 
 func (f observedTrackingFleet) List(context.Context, deviceapi.ListParams) (deviceapi.Page, error) {
@@ -147,4 +151,44 @@ func TestSlowTrackingPrinterDoesNotDelayAnotherEvent(t *testing.T) {
 		}
 	}
 	close(release)
+}
+
+func TestNewStartSeparatesReusedNumberWithoutIdleSample(t *testing.T) {
+	now := time.Now()
+	d := deviceapi.Device{ID: "printer", Connected: true, State: map[string]json.RawMessage{
+		"/job/id": json.RawMessage("7"), "/state": json.RawMessage(`"PRINTING"`),
+		"/tools/0/odometer_id": json.RawMessage("1"),
+	}}
+	f := &jobFleet{testPrinterService: testPrinterService{[]deviceapi.Device{d}}}
+	m := &module{fleet: f}
+	s := &spoolman{directory: t.TempDir()}
+	m.spool.Store(s)
+	first := &deviceapi.Job{ID: firstJob, DeviceJobID: "7", Started: now.Add(-time.Minute)}
+	second := &deviceapi.Job{ID: secondJob, DeviceJobID: "7", Started: now}
+	sample := func(start *deviceapi.Job, mm string) {
+		t.Helper()
+		payload, _ := json.Marshal(event.JobStarted{JobID: start.ID, DeviceJobID: "7", Started: start.Started})
+		frame, _ := json.Marshal(event.Envelope{Type: event.TypeDeviceJobStarted, Subject: "device:printer", Data: payload})
+		signal := trackingWindow(busapi.Window{Events: []json.RawMessage{frame},
+			Telemetry: []json.RawMessage{trackingFrame("printer", event.TypeDeviceTelemetrySampled, "/tools/0/odometer_e")}})
+		d.State["/tools/0/odometer_e"] = json.RawMessage(mm)
+		m.samplePrinter(t.Context(), s, d.ID, signal.devices[d.ID])
+	}
+	f.jobs.Current = first
+	sample(first, "10")
+	sample(first, "20")
+	f.jobs.Current = second
+	sample(second, "25")
+	sample(first, "40") // replayed start
+	a, err := s.load(assignmentKey(s, d.ID, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	totals := map[string]float64{}
+	for _, entry := range a.Prints {
+		totals[entry.Job] += entry.MM
+	}
+	if len(f.calls) != 1 || totals[firstJob] != 10 || totals[secondJob] != 15 || a.Unassigned != 5 {
+		t.Fatalf("unexpected lookups or attribution: %v, %+v, unassigned %v", f.calls, totals, a.Unassigned)
+	}
 }

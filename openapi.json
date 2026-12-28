@@ -382,12 +382,12 @@
       "OpenUsage": {
         "type": "object",
         "required": ["name", "mm"],
-        "properties": {"name": {"type": "string"}, "mm": {"type": "number", "minimum": 0}, "job": {"type": "string"}}
+        "properties": {"name": {"type": "string"}, "mm": {"type": "number", "minimum": 0}, "job": {"type": "string", "description": "Connect UUID when resolved, otherwise a local print key."}}
       },
       "BookedUsage": {
         "type": "object",
         "properties": {
-          "job": {"type": "string"}, "name": {"type": "string"}, "spool_id": {"type": "integer", "minimum": 0},
+          "job": {"type": "string", "description": "Connect UUID when resolved, otherwise a local print key."}, "name": {"type": "string"}, "spool_id": {"type": "integer", "minimum": 0},
           "mm": {"type": "number", "minimum": 0}, "grams": {"type": "number", "minimum": 0},
           "at": {"type": "string", "format": "date-time"}, "state": {"type": "string"},
           "retried": {"type": "boolean"}, "reason": {"type": "string"}

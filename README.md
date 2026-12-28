@@ -17,6 +17,7 @@ Find favorite spools, open spool details and adjust the remaining weight.
 - **Inventory.** Filter by material, color, manufacturer, location, and assignment status. See each spool's remaining weight and where it is assigned.
 - **Filament details.** View print temperatures, diameter, density, and other spools of the same filament when available in Spoolman.
 - **Automatic usage tracking.** Record consumption regardless of how a print starts when a spool is assigned and the firmware reports a supported extrusion counter. The extension log records assignments and usage.
+- **Jobs.** The Jobs column and print details show usage linked to that print's Connect UUID. Older bookings without a UUID remain in the extension's booking history.
 - **Filament check.** The print dialog for files on server storage compares the estimated filament use of each G-code tool with its spool's remaining weight. It flags missing assignments and insufficient filament so you can decide whether to proceed.
 - **Print with Spoolman.** The printer file action shows spool assignments per tool and asks for confirmation if any assignment is missing or a booking needs review.
 - **Unassigned usage.** On a tool card, choose a spool for each print's measured consumption. Older totals, loading or purging outside a job, and samples that cross an unclear job boundary are listed separately as usage without a roll assignment.

@@ -35,13 +35,13 @@ const trackingReconcileInterval = time.Minute
 const trackingDeviceLimit = 256
 
 type trackingSignal struct {
-	devices   map[string]bool // true requests an immediate sample
+	devices   map[string]trackingRequest
 	connected bool
 	reconcile bool
 }
 
 func trackingWindow(window busapi.Window) trackingSignal {
-	signal := trackingSignal{connected: true, reconcile: window.Resync, devices: make(map[string]bool)}
+	signal := trackingSignal{connected: true, reconcile: window.Resync, devices: make(map[string]trackingRequest)}
 	for _, group := range [][]json.RawMessage{window.Events, window.Telemetry} {
 		for _, raw := range group {
 			var envelope event.Envelope
@@ -52,9 +52,18 @@ func trackingWindow(window busapi.Window) trackingSignal {
 			if err != nil || origin.Kind() != event.KindDevice {
 				continue
 			}
+			id := origin.ID()
+			request := signal.devices[id]
 			switch envelope.Type {
 			case event.TypeDeviceStateChanged, event.TypeDevicePresenceChanged, event.TypeDeviceArrived, event.TypeDeviceDeparted, event.TypeDeviceRecordChanged, event.TypeDeviceJobStarted, event.TypeDeviceJobSettled:
-				signal.devices[origin.ID()] = true
+				request.urgent = true
+				if envelope.Type == event.TypeDeviceJobStarted {
+					var start event.JobStarted
+					if json.Unmarshal(envelope.Data, &start) == nil && connectJobID.MatchString(start.JobID) {
+						request.start = &start
+					}
+				}
+				signal.devices[id] = request
 			case event.TypeDeviceTelemetrySampled:
 				var sample struct {
 					Path string `json:"path"`
@@ -69,9 +78,7 @@ func trackingWindow(window busapi.Window) trackingSignal {
 					strings.HasSuffix(sample.Path, "/"+connectorapi.OdometerE):
 					// A printer can publish the same telemetry value repeatedly.
 					// Durable job/state events bypass this rate limit instead.
-					if _, queued := signal.devices[origin.ID()]; !queued {
-						signal.devices[origin.ID()] = false
-					}
+					signal.devices[id] = request
 				}
 			}
 			if len(signal.devices) > trackingDeviceLimit {
@@ -134,6 +141,7 @@ const trackingParallelPrinters = 4
 
 type trackingRequest struct {
 	urgent   bool
+	start    *event.JobStarted
 	snapshot *deviceapi.Device
 	observed time.Time
 }
@@ -188,12 +196,19 @@ func (m *module) follow(ctx context.Context) {
 		case signal := <-signals:
 			connected = signal.connected
 			reconcile = reconcile || signal.reconcile
-			for id, urgent := range signal.devices {
+			if signal.reconcile {
+				m.activeJobs.Clear()
+			}
+			for id, request := range signal.devices {
 				if _, queued := pending[id]; !queued && len(pending) >= trackingDeviceLimit {
 					reconcile = true
 					continue
 				}
-				pending[id] = trackingRequest{urgent: pending[id].urgent || urgent}
+				request.urgent = pending[id].urgent || request.urgent
+				if request.start == nil {
+					request.start = pending[id].start
+				}
+				pending[id] = request
 			}
 		case finished := <-completed:
 			delete(active, finished.id)
@@ -282,6 +297,16 @@ func (m *module) follow(ctx context.Context) {
 }
 
 func (m *module) samplePrinter(ctx context.Context, s *spoolman, id string, request trackingRequest) {
+	// The printer can reuse its number across a missed idle interval.
+	// An older or duplicate start must not displace a known print.
+	if start := request.start; start != nil {
+		if value, ok := m.activeJobs.Load(id); ok {
+			current := value.(activeJob)
+			if current.id != "" && start.DeviceJobID == current.machine && start.JobID != current.id && start.Started.After(current.started) {
+				m.activeJobs.Store(id, activeJob{machine: current.machine, id: start.JobID, started: start.Started})
+			}
+		}
+	}
 	started := request.observed.UnixNano()
 	device := request.snapshot
 	if device == nil {
@@ -298,6 +323,7 @@ func (m *module) samplePrinter(ctx context.Context, s *spoolman, id string, requ
 		device = &current
 	}
 	if device.ID == id && device.Retired {
+		m.activeJobs.Delete(id)
 		m.pruneRetiredPrinter(ctx, s, id)
 		return
 	}

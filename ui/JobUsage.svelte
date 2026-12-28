@@ -2,25 +2,12 @@
   import { jobUsage } from './job-usage-data.js';
   import { filamentMass, toolLabel } from './filament.js';
   import SpoolIcon from './spool-icon.js';
-  let {host, inventory, jobId, readJob, compact = false} = $props();
+  let {host, inventory, jobId, compact = false} = $props();
   const t = (key) => host.t(key);
   const number = new Intl.NumberFormat(undefined, {maximumFractionDigits:2});
-  let data = $state.raw({spools:[], loading:true});
-  let job = $state();
-  let failed = $state(false);
+  let data = $state.raw({rows:[], spools:[], loading:true});
   $effect(() => inventory.subscribe((snapshot) => { data = snapshot; }));
-  $effect(() => {
-    const id = jobId;
-    const request = new AbortController();
-    job = undefined;
-    failed = false;
-    if (id) void readJob(id, request.signal).then(
-      (result) => { if (!request.signal.aborted) job = result; },
-      () => { if (!request.signal.aborted && !host.signal.aborted) failed = true; },
-    );
-    return () => request.abort();
-  });
-  const lines = $derived(data.positionsError || !job ? [] : jobUsage(inventory.readJobIndex(data.rows), job));
+  const lines = $derived(data.positionsError || !jobId ? [] : jobUsage(inventory.readJobIndex(data.rows), jobId));
   const settled = $derived(lines.filter((entry) => entry.status !== 'needsReview' && entry.status !== 'toBook'));
   const unsettled = $derived(lines.length > settled.length);
   const tools = $derived([...Map.groupBy(lines, (entry) => entry.tool)]);
@@ -60,13 +47,13 @@
       </div>
     {/if}
     {#if unsettled}<small class="open-label">{t('jobOpenUsage')}</small>{/if}
-    {#if !lines.length}<span title={t(failed || data.positionsError ? 'jobUsageUnavailable' : 'jobNoUsage')}>—</span>{/if}
+    {#if !lines.length}<span title={t(data.positionsError ? 'jobUsageUnavailable' : 'jobNoUsage')}>—</span>{/if}
   </div>
 {:else}
   <section class="job-details" aria-label={t('jobFilamentUsage')}>
-    {#if failed || data.positionsError}
+    {#if data.positionsError}
       <p>{t('jobUsageUnavailable')}</p>
-    {:else if !job || data.loading && !lines.length}
+    {:else if data.loading && !lines.length}
       <p role="status">{t('loading')}</p>
     {:else if !lines.length}
       <p>{t('jobNoUsage')}</p>

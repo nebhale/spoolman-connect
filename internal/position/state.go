@@ -17,10 +17,26 @@ type Reading struct {
 }
 
 type PrintReading struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Active  bool   `json:"active"`
-	Started int64  `json:"started,omitempty"`
+	ID        string `json:"id"`
+	ConnectID string `json:"connect_id,omitempty"`
+	Name      string `json:"name"`
+	Active    bool   `json:"active"`
+	Started   int64  `json:"started,omitempty"`
+}
+
+func (p *PrintReading) continues(previous *Reading) bool {
+	if previous == nil || previous.Job == nil || !previous.Job.Active || previous.Job.Started <= 0 {
+		return false
+	}
+	old := previous.Job
+	return p.ID == old.ID && (old.ConnectID == "" || p.ConnectID == "" || p.ConnectID == old.ConnectID)
+}
+
+func (p *PrintReading) bookingKey() string {
+	if p.ConnectID != "" {
+		return p.ConnectID
+	}
+	return p.ID + "/" + strconv.FormatInt(p.Started, 10)
 }
 
 type OpenUsage struct {
@@ -53,6 +69,27 @@ type Assignment struct {
 	Revision                  uint64               `json:"assignment_version"`
 }
 
+// ResolveJob links the current print's provisional usage even if a pending
+// debit prevents advancing its counter. The caller updates stored history
+// under the returned local key in the same transaction as the baseline.
+func (a *Assignment) ResolveJob(r *Reading) string {
+	if r == nil || r.Job == nil || r.Job.ConnectID == "" || !r.Job.continues(a.Baseline) || a.Baseline.Job.ConnectID != "" {
+		return ""
+	}
+	print := a.Baseline.Job
+	local := print.bookingKey()
+	print.ConnectID = r.Job.ConnectID
+	if a.PendingPrint.Job == local {
+		a.PendingPrint.Job = print.ConnectID
+	}
+	key := strconv.FormatInt(print.Started, 10)
+	if entry, ok := a.Prints[key]; ok && entry.Job == local {
+		entry.Job = print.ConnectID
+		a.Prints[key] = entry
+	}
+	return local
+}
+
 func SwitchAssignment(a Assignment, nextSpool int, current *Reading, assignedAt int64, now func() time.Time) Assignment {
 	if current != nil {
 		oldSpool := a.SpoolID
@@ -76,9 +113,12 @@ func Advance(a Assignment, r *Reading, now func() time.Time) (Assignment, bool) 
 	previous := a.Baseline
 	var printKey string
 	if r.Job != nil {
-		if previous != nil && previous.Job != nil && previous.Job.Active && previous.Job.Started > 0 &&
-			previous.Job.ID == r.Job.ID {
+		if r.Job.continues(previous) {
 			r.Job.Started = previous.Job.Started
+			if r.Job.ConnectID == "" {
+				// Terminal readings and paused spool switches use the stored ID.
+				r.Job.ConnectID = previous.Job.ConnectID
+			}
 			printKey = strconv.FormatInt(r.Job.Started, 10)
 		} else if r.Job.Active {
 			if r.Job.Started == 0 {
@@ -125,14 +165,14 @@ func Advance(a Assignment, r *Reading, now func() time.Time) (Assignment, bool) 
 				entry.Name = previous.Job.Name
 			}
 			entry.MM += r.MM - previous.MM
-			entry.Job = r.Job.ID + "/" + printKey
+			entry.Job = r.Job.bookingKey()
 			a.Prints[printKey] = entry
 		}
 		return a, true
 	}
 	a.Pending = r.MM - previous.MM
 	if printKey != "" {
-		a.PendingPrint = OpenUsage{Job: r.Job.ID + "/" + printKey, Name: r.Job.Name}
+		a.PendingPrint = OpenUsage{Job: r.Job.bookingKey(), Name: r.Job.Name}
 		if a.PendingPrint.Name == "" {
 			a.PendingPrint.Name = previous.Job.Name
 		}
@@ -144,7 +184,7 @@ func samePrint(a, b *PrintReading) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.ID == b.ID && a.Active == b.Active && a.Name == b.Name
+	return a.ID == b.ID && a.ConnectID == b.ConnectID && a.Active == b.Active && a.Name == b.Name
 }
 
 func (a Assignment) DebitSpool() int {

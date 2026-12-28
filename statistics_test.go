@@ -16,6 +16,10 @@ type testPrinterService struct {
 	printers []deviceapi.Device
 }
 
+func (testPrinterService) Jobs(context.Context, deviceapi.JobsParams) (deviceapi.Jobs, error) {
+	return deviceapi.Jobs{}, nil
+}
+
 func (s testPrinterService) List(_ context.Context, args deviceapi.ListParams) (deviceapi.Page, error) {
 	printers := s.printers
 	if args.Principal == "limited" {

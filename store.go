@@ -203,7 +203,11 @@ func (s *spoolman) save(key string, a assignment) error {
 	return s.saveContext(context.Background(), key, a, false)
 }
 
-func (s *spoolman) saveContext(ctx context.Context, key string, a assignment, headOnly bool) (err error) {
+func (s *spoolman) saveContext(ctx context.Context, key string, a assignment, headOnly bool) error {
+	return s.savePosition(ctx, key, a, headOnly, "")
+}
+
+func (s *spoolman) savePosition(ctx context.Context, key string, a assignment, headOnly bool, local string) (err error) {
 	a.ConnectionID = s.connectionID
 	defer func() {
 		if err != nil {
@@ -214,6 +218,11 @@ func (s *spoolman) saveContext(ctx context.Context, key string, a assignment, he
 		return s.database.Update(ctx, func(tx *storage.Write) error {
 			if !headOnly {
 				return saveDatabasePosition(tx, key, a)
+			}
+			if local != "" {
+				if err := tx.ResolveJob(key, local, a.Baseline.Job.ConnectID); err != nil {
+					return err
+				}
 			}
 			head, err := databaseHead(a)
 			if err != nil {
@@ -228,6 +237,13 @@ func (s *spoolman) saveContext(ctx context.Context, key string, a assignment, he
 	if s.storeLocks != nil {
 		s.storeLocks.files.Lock()
 		defer s.storeLocks.files.Unlock()
+	}
+	if local != "" {
+		for i := range a.History {
+			if a.History[i].Job == local {
+				a.History[i].Job = a.Baseline.Job.ConnectID
+			}
+		}
 	}
 	return writeAssignment(s.directory, key, a)
 }

@@ -27,6 +27,17 @@ func (w *Write) insertHistory(key string, id int64, raw string) error {
 	return err
 }
 
+// ResolveJob relabels earlier bookings in the transaction saving the first
+// resolved baseline. Leave the debit amounts and daily statistics untouched.
+func (w *Write) ResolveJob(key, local, job string) error {
+	body := "json_set(body, '$.job', $1)"
+	if w.postgres {
+		body = "jsonb_set(body::jsonb, '{job}', to_jsonb($1::text))::text"
+	}
+	_, err := w.tx.ExecContext(w.ctx, "UPDATE spoolman_history SET job=$1,body="+body+" WHERE position=$2 AND job=$3", job, key, local)
+	return err
+}
+
 // AppendBooking uses the same merge rules as the legacy booking store,
 // but queries only a matching entry; a retained history never needs a full rewrite.
 func (w *Write) AppendBooking(key string, entry booking.Entry, cutoff *int64) error {

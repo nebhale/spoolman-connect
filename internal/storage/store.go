@@ -69,8 +69,9 @@ type Position struct {
 }
 
 type Write struct {
-	ctx context.Context
-	tx  *sql.Tx
+	postgres bool
+	ctx      context.Context
+	tx       *sql.Tx
 }
 
 // Update makes every write durable before callers can act on its result.
@@ -127,7 +128,7 @@ func writeTransaction(ctx context.Context, conn *sql.Conn, postgres bool, apply 
 			return err
 		}
 	}
-	if err := apply(&Write{ctx, tx}); err != nil {
+	if err := apply(&Write{ctx: ctx, tx: tx, postgres: postgres}); err != nil {
 		return err
 	}
 	return tx.Commit()

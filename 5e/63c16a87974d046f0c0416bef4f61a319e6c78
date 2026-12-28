@@ -1,0 +1,66 @@
+internal/position/state.go
+  s_2c197bf16edba5::t_341401fffe51c8 27-32,35-37,39,72-92,116,168,175
+  s_2c197bf16edba5::t_a5ae71d791305e 20,22-24
+  s_2c197bf16edba5::t_b7974c2d32b8b7 21,25,33-34,38,118-121,187
+  s_2c197bf16edba5::t_3207700ecfe584 26
+internal/storage/booking.go
+  s_2c197bf16edba5::t_86a22082e567f9 30-32,39-40
+  s_2c197bf16edba5::t_a503e3cd8b2766 33-38
+main.go
+  s_2c197bf16edba5::t_1f149287b23179 45,73
+statistics_test.go
+  s_2c197bf16edba5::t_1f149287b23179 19-22
+openapi.json
+  s_2c197bf16edba5::t_26def1f36605af 385,390
+connect_job_test.go
+  s_2c197bf16edba5::t_f6b631a2ed7ae1 1-125
+  s_2c197bf16edba5::t_e56ac0fb8f19f5 126-175
+store.go
+  s_2c197bf16edba5::t_86a22082e567f9 208-209,224-226,242-243,245-246
+  s_2c197bf16edba5::t_341401fffe51c8 206-207,210,222-223,241,244
+  s_2c197bf16edba5::t_ff53869d2225da 247
+internal/storage/store.go
+  s_2c197bf16edba5::t_341401fffe51c8 73-74
+  s_2c197bf16edba5::t_a503e3cd8b2766 72,131
+assignment_actions.go
+  s_2c197bf16edba5::t_c6fa971cf73cf1 91
+tracking_events_test.go
+  s_2c197bf16edba5::t_04f120d3cff90c 155-190,192-194
+  s_2c197bf16edba5::t_26def1f36605af 191
+  s_2c197bf16edba5::t_1f149287b23179 57-60
+  s_2c197bf16edba5::t_83ea1ed793bd99 29,32
+ui/index.js
+  s_2c197bf16edba5::t_c2611d2e6d3af2 16,19
+tracking.go
+  s_2c197bf16edba5::t_d8adf191d522b5 59-65,67,71-72,74-76,79-81,83-87,91-103,105-108
+  s_2c197bf16edba5::t_341401fffe51c8 238,240-242,262,270
+  s_2c197bf16edba5::t_c6fa971cf73cf1 13,31,33-34,46-58,66,68-70,73,77-78,82,88-90,104,109-118,193-194,203
+tracking_events.go
+  s_2c197bf16edba5::t_d8adf191d522b5 304
+  s_2c197bf16edba5::t_26def1f36605af 305-306
+  s_2c197bf16edba5::t_83ea1ed793bd99 38,44,55-56,59-66,81,144,199-202,207-211,300-303,307-309,326
+ui/job-usage-data.js
+  s_2c197bf16edba5::t_c2611d2e6d3af2 1-3,8-11,23,25
+ui/job-usage.test.mjs
+  s_2c197bf16edba5::t_69b3de8d7389cd 4,10-11,13-14,16-18,20,24-35
+ui/JobUsage.svelte
+  s_2c197bf16edba5::t_c2611d2e6d3af2 5,8,10,50,54,56
+README.md
+  s_2c197bf16edba5::t_26def1f36605af 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5e63c16a87974d046f0c0416bef4f61a319e6c78",
+  "prompts": {},
+  "sessions": {
+    "s_2c197bf16edba5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2baa1-35bd-7cf2-a6ec-ef181ce7974f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Ben Hale <nebhale@nebhale.com>"
+    }
+  }
+}

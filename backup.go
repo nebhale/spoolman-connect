@@ -240,7 +240,7 @@ func validBackup(b backupData) bool {
 	}
 	for key, record := range b.Assignments {
 		a := record.State
-		if !assignmentFilename.MatchString(key) || a.Pending < 0 || a.Unassigned < 0 ||
+		if !assignmentFilename.MatchString(key) || !validCorrection(a) || a.Pending < 0 || a.Unassigned < 0 ||
 			(a.SchemaVersion != 0 && a.SchemaVersion != dataSchemaVersion) ||
 			a.SpoolID < 0 || a.PendingSpool < 0 || (a.Pending > 0 && a.DebitSpool() <= 0) ||
 			a.Version >= 1<<53-1 || a.Revision >= 1<<53-1 ||
@@ -263,7 +263,7 @@ func validBackup(b backupData) bool {
 			}
 		}
 		for _, entry := range a.History {
-			if entry.MM < 0 || entry.Section < 0 || entry.Grams < 0 || entry.SpoolID < 0 {
+			if entry.MM < 0 || entry.Section < 0 || entry.Grams < 0 || entry.SpoolID < 0 || !entry.ValidShares() {
 				return false
 			}
 		}
@@ -329,6 +329,12 @@ func (m *module) prepareRestore(b, current backupData, targets map[string]string
 		a := record.State
 		if a.StatsGeneration != sourceGeneration {
 			a.UsageDays = nil
+		}
+		// The target has its own statistics reset marker. Keep only shares
+		// represented by the restored totals, without changing the backup.
+		a.History = slices.Clone(a.History)
+		for i := range a.History {
+			a.History[i].RestoreShares(sourceGeneration, generation)
 		}
 		a.StatsGeneration = generation
 		a.OpenMeasurements()

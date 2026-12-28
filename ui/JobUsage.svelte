@@ -1,5 +1,6 @@
 <script>
-  import { jobUsage, sectionRows } from './job-usage-data.js';
+  import SelectMenu from './select-menu.js';
+  import { jobUsage, sectionRows, canCorrectSection, correctionNotice, correctionOptions, correctionError } from './job-usage-data.js';
   import { filamentMass, toolLabel } from './filament.js';
   import SpoolIcon from './spool-icon.js';
   let {host, inventory, jobId, compact = false} = $props();
@@ -11,7 +12,11 @@
   const isOpen = (entry) => ['needsReview','toBook','jobWaiting'].includes(entry.status);
   const settled = $derived(lines.filter((entry) => !isOpen(entry)));
   const sections = $derived(!compact && lines.some((entry) => entry.section > 1) ? sectionRows(lines) : []);
-  const unsettled = $derived(lines.length > settled.length);
+  let saving = $state(false);
+  let failed = $state.raw();
+  const options = $derived(compact ? [] : correctionOptions(data.spools));
+  const unsettled = $derived(lines.length > settled.length || lines.some(({row}) =>
+    row.pending_correction && row.pending_print?.job === jobId));
   const tools = $derived([...Map.groupBy(lines, (entry) => entry.tool)]);
   const spools = $derived([...new Set(settled.map((entry) => entry.spoolID).filter(Boolean))]);
 
@@ -30,6 +35,23 @@
 
   function spoolName(id) {
     return spool(id)?.filament?.name || (id ? String(id) : t('unassigned'));
+  }
+
+  async function changeSpool(entry, target) {
+    if (saving) return;
+    saving = true;
+    failed = undefined;
+    try {
+      if (target) await inventory.correct(entry, target);
+      else await inventory.save(entry.row, 0, true);
+    } catch (error) {
+      const row = data.rows.find((r) => r.device === entry.row.device && r.tool === entry.tool);
+      if (!target || !row?.pending_correction) {
+        failed = {job:entry.job, tool:entry.tool, section:entry.section, message:correctionError(error)};
+      }
+    } finally {
+      saving = false;
+    }
   }
 </script>
 
@@ -108,18 +130,39 @@
 {#snippet usage(entry)}
   {@const assigned = spool(entry.spoolID)}
   {@const open = isOpen(entry)}
+  {@const correction = canCorrectSection(lines, entry)}
   <div class="usage">
     <div class="spool-identity">
       {#if assigned}<SpoolIcon filament={assigned.filament} {t} />{/if}
       <div class="spool-meta">
-        <strong>{spoolName(entry.spoolID)}</strong>
-        {#if assigned}<small>#{assigned.id}{assigned.filament?.material ? ' · ' + assigned.filament.material : ''}</small>{/if}
+        {#if correction && !entry.row.pending_correction}
+          {#key entry}
+            <SelectMenu compact label={t('spool') + ' · ' + toolLabel(t, entry.tool) + ' · ' + t('jobSection') + ' ' + entry.section}
+              {options} value={entry.spoolID} placeholder={'#' + entry.spoolID} disabled={saving || data.connection !== 'ready'}
+              onchange={(id) => changeSpool(entry, id)} />
+          {/key}
+          {#if assigned?.filament.material}<small>{assigned.filament.material}</small>{/if}
+        {:else}
+          <strong>{spoolName(entry.spoolID)}</strong>
+          {#if assigned}<small>#{assigned.id}{assigned.filament?.material ? ' · ' + assigned.filament.material : ''}</small>{/if}
+        {/if}
       </div>
     </div>
     <div class="tool-use">
       <strong>{amount([entry])}</strong>
-      <span class="status" class:open>{t(open ? entry.status : 'booking_' + entry.status)}</span>
+      {#if !correction || !entry.row.pending_correction}
+        <span class="status" class:open>{t(open ? entry.status : 'booking_' + entry.status)}</span>
+      {/if}
     </div>
+    {#if correction && entry.row.pending_correction}
+      <div class="interrupted">
+        <small role="alert">{correctionNotice(t, entry.row)}</small>
+        <button type="button" disabled={saving} onclick={() => changeSpool(entry)}>{t('weightsCorrected')}</button>
+      </div>
+    {/if}
+    {#if failed?.job === entry.job && failed.tool === entry.tool && failed.section === entry.section}
+      <small class="open-label" role="alert">{t(failed.message)}</small>
+    {/if}
   </div>
 {/snippet}
 
@@ -146,7 +189,7 @@
   th, td { padding:.6rem .8rem; text-align:start; }
   th { font-size:.85rem; white-space:nowrap; background:var(--muted,#8881); }
   tbody tr, td .usage + .usage { border-top:1px solid var(--border,#8884); }
-  td { vertical-align:top; min-width:11rem; }
+  td { vertical-align:top; min-width:14rem; }
   td .usage { display:grid; gap:.4rem; }
   td .usage + .usage { margin-top:.6rem; padding-top:.6rem; }
   td .tool-use { margin:0; justify-items:start; }
@@ -155,8 +198,12 @@
   .spool-identity { display:flex; align-items:center; gap:.55rem; min-width:0; }
   .spool-identity { --spool-icon-size:2rem; }
   .spool-meta, .tool-use { display:grid; gap:.18rem; min-width:0; }
+  .spool-meta { flex:1; min-width:10rem; font-size:.9rem; }
   .spool-meta strong { overflow-wrap:anywhere; }
   .tool-use { justify-items:end; margin-inline-start:auto; }
   .status { background:var(--muted,#8882); border-radius:1rem; padding:.2rem .48rem; font-size:.75rem; }
+  .interrupted { max-width:19rem; display:grid; justify-items:start; gap:.4rem; color:var(--warning-text,#edb871); }
+  .interrupted button { border:1px solid var(--border,#8887); border-radius:.4rem; padding:.35rem .6rem;
+    color:inherit; font:inherit; font-size:.85rem; background:transparent; cursor:pointer; }
   .status.open { color:var(--warning-text,#edb871); }
 </style>

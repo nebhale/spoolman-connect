@@ -326,9 +326,11 @@ func (s *Store) SpoolInUse(ctx context.Context, id int) (bool, error) {
 	defer cancel()
 	var found bool
 	// Unsent sections can still reference a spool after its tag changes.
-	measured := `EXISTS(SELECT 1 FROM json_each(p.body,'$.measured') m WHERE json_extract(m.value,'$.spool_id')=$1)`
+	measured := `json_extract(p.body,'$.pending_correction.from_spool_id')=$1 OR json_extract(p.body,'$.pending_correction.spool_id')=$1 OR
+		EXISTS(SELECT 1 FROM json_each(p.body,'$.measured') m WHERE json_extract(m.value,'$.spool_id')=$1)`
 	if s.engine == wirerpc.DatabasePostgres {
-		measured = `EXISTS(SELECT 1 FROM jsonb_array_elements(p.body::jsonb->'measured') m WHERE (m->>'spool_id')::bigint=$1)`
+		measured = `(p.body::jsonb->'pending_correction'->>'from_spool_id')::bigint=$1 OR (p.body::jsonb->'pending_correction'->>'spool_id')::bigint=$1 OR
+			EXISTS(SELECT 1 FROM jsonb_array_elements(p.body::jsonb->'measured') m WHERE (m->>'spool_id')::bigint=$1)`
 	}
 	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM spoolman_positions p WHERE spool_id=$1 OR (pending_spool_id=$1 AND pending_mm>0) OR `+measured+`)`, id).Scan(&found)
 	return found, err

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bookedUsageGroups} from './booking-groups.js';
-import {indexJobUsage, jobUsage, sectionRows} from './job-usage-data.js';
+import {indexJobUsage, jobUsage, sectionRows, canCorrectSection, historyCorrection, correctionOptions} from './job-usage-data.js';
 
 import {filamentMass} from './filament.js';
 
@@ -76,5 +76,71 @@ test('measured, open and pending usage stay distinct from settled sections', () 
   }]), first);
   assert.deepEqual(lines.map(({section,status,mm}) => [section,status,mm]), [
     [1,'confirmed',10], [2,'needsReview',15], [3,'jobWaiting',20], [4,'toBook',25],
+  ]);
+});
+
+test('one correction includes confirmed and reviewed deductions without double counting a pending transfer', () => {
+  const entry = {job:first, section:3, spool_id:9, state:'confirmed', mm:700, grams:2.1};
+  const row = {device:'xl', tool:'0', version:7, history:[entry, {...entry,state:'reviewed',mm:300,grams:.9}]};
+  const lines = jobUsage(indexJobUsage([row]), first);
+  assert.equal(lines.length,1);
+  const [correction] = lines;
+  assert.equal(canCorrectSection(lines,correction),true);
+  assert.equal(correction.mm, 1000);
+  assert.equal(correction.grams, 3);
+  assert.equal(correction.row.version, 7);
+  assert.equal(correction.status,'reviewed');
+  for (const phase of ['credit','debit']) {
+    const pending = {...row,pending_mm:1000,pending_print:{job:first,section:3},
+      pending_correction:{phase,from_spool_id:9,spool_id:5},pending_spool_id:phase === 'credit' ? 9 : 5};
+    const review = jobUsage(indexJobUsage([pending]),first);
+    assert.equal(review.reduce((sum,item) => sum + item.mm,0),1000);
+    assert.equal(canCorrectSection(review,review[0]), true);
+  }
+});
+
+test('only settled single-spool sections are correctable', () => {
+  const entry = {job:first,section:3,spool_id:9,state:'confirmed',mm:1000};
+  for (const changes of [
+    {history:[{...entry,section:0}]},
+    {history:[{...entry,state:'assumed'}]},
+    {history:[entry,{...entry,spool_id:5}]},
+    {pending_mm:1,pending_print:{job:second}},
+    {active_section:{job:first,section:3}},
+    {open_prints:{key:entry}},
+    {measured:[entry]},
+  ]) {
+    const lines = jobUsage(indexJobUsage([{device:'xl',tool:'0',history:[entry],...changes}]),first);
+    for (const line of lines) assert.equal(canCorrectSection(lines,line),false);
+  }
+});
+
+test('history targets the same full section as Jobs across booking outcomes and filters', () => {
+  const entry = {job:first, section:3, spool_id:9, mm:700, state:'confirmed'};
+  const row = {device:'xl',tool:'0',version:7,history:[entry,{...entry,mm:300,state:'reviewed'},
+    {...entry,section:2}, {...entry,job:second}]};
+  const other = {...row,tool:'1',history:[{...entry,mm:25}]};
+  const index = indexJobUsage([other,row]);
+  const lines = jobUsage(index, first);
+  const correction = historyCorrection(lines,{...entry,row});
+  assert.equal(correction.mm,1000);
+  assert.equal(correction.row,row);
+  assert.equal(historyCorrection(lines,{...row.history[1],row}),correction);
+  assert.equal(historyCorrection(lines,{...entry,row:other}).mm,25);
+  assert.equal(historyCorrection(lines,{...entry,job:second,row}),undefined);
+  assert.equal(historyCorrection(lines,{...entry,spool_id:10,row}),undefined);
+  assert.equal(historyCorrection(lines,{...entry,section:0,row}),undefined);
+  assert.equal(historyCorrection(lines,{...entry,row:{...row,device:'mini'}}),undefined);
+
+  const open = {...row,open_prints:{key:{job:first,section:3,mm:50}}};
+  const full = jobUsage(indexJobUsage([open]),first);
+  assert.equal(historyCorrection(full,{...entry,row:open}),undefined);
+  assert.equal(historyCorrection(full,{...entry,row:open,section:2}).mm,700);
+});
+
+test('spool choices keep identical labels distinct and omit archived inventory', () => {
+  const roll = (id, archived=false) => ({id,archived,filament:{name:'Mint'}});
+  assert.deepEqual(correctionOptions([roll(12),roll(1,true),roll(5)]),[
+    {label:'Mint #5',value:5}, {label:'Mint #12',value:12},
   ]);
 });

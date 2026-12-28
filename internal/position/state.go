@@ -60,6 +60,7 @@ type Assignment struct {
 	ConnectionID              string               `json:"connection_id,omitempty"`
 	SpoolID                   int                  `json:"spool_id"`
 	Baseline                  *Reading             `json:"baseline,omitempty"`
+	Correction                *booking.Correction  `json:"pending_correction,omitempty"`
 	Pending                   float64              `json:"pending_mm,omitempty"`
 	PendingSpool              int                  `json:"pending_spool_id,omitempty"`
 	PendingReason             string               `json:"pending_reason,omitempty"`
@@ -256,15 +257,23 @@ func (a Assignment) DebitSpool() int {
 	return a.SpoolID
 }
 
-func (a Assignment) RecordBooking(state string, grams float64, at time.Time) Assignment {
+func (a Assignment) RecordBooking(state string, grams float64, at time.Time, shares ...booking.Share) Assignment {
 	entry := booking.Entry{
 		Job: a.PendingPrint.Job, Name: a.PendingPrint.Name, Section: a.PendingPrint.Section, SpoolID: a.DebitSpool(),
 		MM: a.Pending, Grams: grams, At: at, State: state, Retried: a.Attempt != nil && a.Attempt.Retried,
+	}
+	if len(shares) > 0 {
+		entry.Details = &booking.Details{Shares: shares}
 	}
 	if entry.Retried {
 		entry.Reason = a.Attempt.Reason
 	}
 	a.History = booking.Merge(a.History, entry)
+	return a.ClearPending()
+}
+
+func (a Assignment) ClearPending() Assignment {
+	a.Correction = nil
 	a.Pending, a.PendingSpool, a.PendingReason = 0, 0, ""
 	a.PendingPrint, a.Attempt = OpenUsage{}, nil
 	a.DialFailures, a.NextAttempt = 0, time.Time{}

@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
 
   let { label, options, value = $bindable(), disabled = false, onchange, placeholder = '—',
-    compact = false, fit = false, height, maxWidth } = $props();
+    compact = false, fit = false, wrap = false, height, maxWidth } = $props();
 
   const id = $props.id();
   let anchor;
@@ -190,7 +190,7 @@
   });
 </script>
 
-<div class="select-menu" bind:this={anchor} style:max-width={maxWidth} style:--select-height={height} class:compact class:fit>
+<div class="select-menu" bind:this={anchor} style:max-width={maxWidth} style:--select-height={height} class:compact class:fit class:wrap>
   {#if fit}<span class="reserve" aria-hidden="true">{longestLabel}</span>{/if}
   <button type="button" class="trigger" bind:this={trigger} role="combobox" aria-label={label}
     aria-expanded={opened} aria-controls={id} aria-activedescendant={focusedOption} {disabled}
@@ -199,7 +199,8 @@
     <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" /></svg>
   </button>
   <div class="items" bind:this={menu} popover="manual" role="listbox" aria-label={label} {id}>
-    {#each options as option, index (option.value)}
+    <!-- A page of history can contain many selectors sharing the same inventory. -->
+    {#each opened ? options : [] as option, index (option.value)}
       <button type="button" role="option" tabindex="-1" aria-selected={value === option.value}
         id={id + '-' + index} class:highlight={keyboard && index === active} disabled={option.disabled}
         onmousedown={(event) => event.preventDefault()} onclick={() => pick(index)}>
@@ -223,6 +224,8 @@
     border-radius:.5rem; font:inherit; text-align:start; cursor:pointer; }
   .compact .trigger { height:var(--select-height,2.1rem); padding-inline:.45rem; }
   .trigger > span { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .wrap .trigger { height:auto; min-height:2.1rem; padding-block:.25rem; }
+  .wrap .trigger > span { white-space:normal; overflow-wrap:anywhere; }
   .trigger:disabled { opacity:.55; cursor:default; }
   .trigger:enabled:is(:hover,[aria-expanded=true]) {
     background:color-mix(in srgb,var(--background,Canvas) 94%,var(--foreground,CanvasText)); }

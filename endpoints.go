@@ -182,6 +182,7 @@ func (s *spoolman) verifyAssignedInventory(ctx context.Context, registry endpoin
 			}
 		}
 		if !verified(state.SpoolID) ||
+			state.Correction != nil && (!verified(state.Correction.From) || !verified(state.Correction.To)) ||
 			state.Pending > 0 && (state.DebitSpool() <= 0 || !verified(state.DebitSpool())) {
 			return false, nil
 		}

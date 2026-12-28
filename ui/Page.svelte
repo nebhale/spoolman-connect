@@ -1,4 +1,5 @@
 <script>
+  import { jobUsage, historyCorrection, correctionNotice, correctionOptions, correctionError } from './job-usage-data.js';
   import TabStrip from './tab-strip.js';
   import { bookedUsageGroups } from './booking-groups.js';
   import IconButton from './icon-button.js';
@@ -122,6 +123,8 @@
   const spoolPageSize = $derived(savedPageSize('inventory'));
   const historyPageSize = $derived(savedPageSize('history'));
   let spoolPage = $state(1);
+  const historyOptions = $derived(correctionOptions(spools));
+  let failedCorrection = $state.raw();
   let historySearch = $state('');
   const historyFilters = ['all', 'needsReview', 'toBook', 'recentBookings'];
   let historyFilter = $state('all');
@@ -332,6 +335,23 @@
     historyDescending = historySort === key ? !historyDescending : true;
     historySort = key;
     historyPage = 1;
+  }
+
+  async function correctBooking(entry, target) {
+    if (saving) return;
+    saving = true;
+    failedCorrection = undefined;
+    writeError = '';
+    try {
+      await inventory.correct(entry, target);
+    } catch (error) {
+      const row = rows.find((r) => r.device === entry.row.device && r.tool === entry.tool);
+      if (!row?.pending_correction) {
+        failedCorrection = {job:entry.job, tool:entry.tool, section:entry.section, message:correctionError(error)};
+      }
+    } finally {
+      saving = false;
+    }
   }
 
   async function showBookings(row, print) {
@@ -747,10 +767,14 @@
           </div>
           {#if row.tool && row.pending_mm > 0}
             <div class="pending-banner">
-              <div><strong>{t(row.pending_reason === 'offline' ? 'pendingWaiting' : 'pendingPaused')}</strong>
-                <span>{usageAmount(row.pending_mm, row.pending_spool_id || row.spool_id)} · {row.pending_spool_id || row.spool_id}</span>
-              </div>
-              <button type="button" onclick={() => showBookings(row)}>{t('reconcile')}</button>
+              {#if row.pending_correction}
+                {@render reconcileSpools(row)}
+              {:else}
+                <div><strong>{t(row.pending_reason === 'offline' ? 'pendingWaiting' : 'pendingPaused')}</strong>
+                  <span>{usageAmount(row.pending_mm, row.pending_spool_id || row.spool_id)} · {row.pending_spool_id || row.spool_id}</span>
+                </div>
+                <button type="button" onclick={() => showBookings(row)}>{t('reconcile')}</button>
+              {/if}
             </div>
           {:else}
             <p class:available={row.connected && row.has_odometer} class="tracking">{!row.connected ? t('offline') : row.has_odometer ? t('counter') : t('noCounter')}</p>
@@ -794,6 +818,7 @@
             options={historyFilters.map((filter) => ({value:filter,label:t(filter === 'recentBookings' ? 'bookedFilter' : filter)}))} />
         </label>
       </div>
+      {#if writeError}<p class="inventory-error" role="alert">{writeError}</p>{/if}
       {#if historyRows.length}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (Allow keyboard users to scroll the table.) -->
         <div class="table-scroll" tabindex="0">
@@ -811,7 +836,9 @@
             <tbody>
               {#each pageRows(historyRows, currentHistoryPage, historyPageSize) as {status, entries}}
                 {@const grouped = status === 'recentBookings' && !entries[0].job && entries.length > 1}
+                {@const lines = status === 'recentBookings' && entries[0].job ? jobUsage(inventory.readJobIndex(rows), entries[0].job) : []}
                 {#each grouped ? entries.slice(0,1) : entries as entry, index}
+                  {@const correction = historyCorrection(lines, entry)}
                   {@const bookedSpool = spoolsById.get(entry.spool_id)}
                   <tr>
                     {#if index === 0}
@@ -826,7 +853,27 @@
                     {/if}
                     <td>{entry.row.name || entry.row.device}<small>{toolLabel(entry.row.tool)}{#if entry.section} · {t('jobSection')} {entry.section}{/if}</small></td>
                     <td>
-                      {#if bookedSpool}
+                      {#if correction && !entry.row.pending_correction}
+                        <div class="history-correction">
+                          {#if bookedSpool}<span class="swatch" style:background={color(bookedSpool)}></span>{/if}
+                          {#key correction}
+                            <SelectMenu compact wrap label={t('spool') + ' · ' + toolLabel(correction.tool) + ' · ' + t('jobSection') + ' ' + correction.section}
+                              options={historyOptions} value={correction.spoolID} placeholder={'#' + correction.spoolID}
+                              disabled={saving || connection !== 'ready'} onchange={(id) => correctBooking(correction, id)} />
+                          {/key}
+                          {#if bookedSpool}
+                            {@const label = t('filamentDetails') + ' · ' + bookedSpool.filament.name + ' #' + bookedSpool.id}
+                            <button type="button" class="filament-link" aria-label={label} title={label}
+                              onclick={() => showDetails(bookedSpool)}>↗</button>
+                          {/if}
+                        </div>
+                        {#if correction.mm !== entry.mm}
+                          <small>{t('jobSection')} {entry.section} · {usageAmount(correction.mm, entry.spool_id, correction.grams)}</small>
+                        {/if}
+                        {#if failedCorrection?.job === entry.job && failedCorrection.tool === correction.tool && failedCorrection.section === entry.section}
+                          <small role="alert">{t(failedCorrection.message)}</small>
+                        {/if}
+                      {:else if bookedSpool}
                         <button type="button" class="filament-link history-spool" onclick={() => showDetails(bookedSpool)}>
                           <span class="swatch" style:background={color(bookedSpool)}></span>
                           <span>{bookedSpool.filament.name || t('spool')} <small>{bookedSpool.id}</small></span>
@@ -838,10 +885,18 @@
                     </td>
                     <td>{grouped ? groupedUsageAmount(entries) : usageAmount(entry.mm, entry.spool_id, entry.grams)}</td>
                     <td>
-                      {#if status === 'recentBookings'}
+                      {#if correction && entry.row.pending_correction}
+                        {#if historyFilter === 'recentBookings'}
+                          {@render reconcileSpools(entry.row)}
+                        {:else}
+                          <small role="alert">{correctionNotice(t, entry.row)}</small>
+                        {/if}
+                      {:else if status === 'recentBookings'}
                         {t('booking_' + entry.state)}
                         {#if entry.retried}<small>{t('bookingRetried')}</small>{/if}
                         {#if entry.reason}<small>{t(pendingReasons[entry.reason] ?? 'pendingUnconfirmed')}</small>{/if}
+                      {:else if status === 'needsReview' && entry.row.pending_correction}
+                        {@render reconcileSpools(entry.row)}
                       {:else}
                         <button type="button" onclick={() => showBookings(entry.row, entry.print)}>
                           {t(status === 'needsReview' ? (entry.row.pending_reason === 'offline' ? 'pendingWaiting' : 'reconcile') : 'chooseSpool')}
@@ -1007,6 +1062,10 @@
       <details><summary>{t(title)}</summary><p>{t(body)}</p></details>
     {/each}
   </dialog>
+  {#snippet reconcileSpools(row)}
+    <span>{correctionNotice(t, row)}</span>
+    <button type="button" disabled={saving || positionsError} onclick={() => save(row, 0, true)}>{t('weightsCorrected')}</button>
+  {/snippet}
   <dialog bind:this={bookingDialog} aria-label={t(bookingRow?.pending_mm > 0 ? 'pendingTitle' : 'openUsage')} onpointerdown={dismissOnBackdrop}>
     <div class="dialog-heading">
       <div><h2>{t(bookingRow?.pending_mm > 0 ? 'pendingTitle' : 'openUsage')}</h2>
@@ -1015,7 +1074,9 @@
       <IconButton label={t('close')} icon="close" onclick={() => bookingDialog.close()} />
     </div>
     {#if writeError}<p role="alert">{writeError}</p>{/if}
-    {#if bookingRow?.pending_mm > 0}
+    {#if bookingRow?.pending_correction}
+      {@render reconcileSpools(bookingRow)}
+    {:else if bookingRow?.pending_mm > 0}
       <dl class="pending-details">
         <div><dt>{t('spool')}</dt><dd>{pendingSpoolID}{pendingSpoolName ? ` · ${pendingSpoolName}` : ''}</dd></div>
         <div><dt>{t('pendingLength')}</dt><dd>{usageAmount(bookingRow.pending_mm, pendingSpoolID)}</dd></div>
@@ -1466,15 +1527,19 @@
   .history-pages { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; justify-content:center; margin-top:.8rem; }
   .history-pages button[aria-current="page"] { border-color:#ef7c45; }
   .history-table { min-width:50rem; }
-  .history-table th:nth-child(1) { width:28%; }
+  .history-table th:nth-child(1) { width:24%; }
   .history-table th:nth-child(2) { width:22%; }
-  .history-table th:nth-child(3) { width:16%; }
+  .history-table th:nth-child(3) { width:20%; }
   .history-table th:nth-child(4) { width:12%; }
   .history-table th:nth-child(5) { width:22%; }
   .history-table td { white-space:normal; overflow-wrap:anywhere; }
   .history-table small { display:block; opacity:.72; }
   .history-table .history-spool { display:flex; align-items:baseline; gap:.3rem; padding:.2rem .25rem;
     white-space:normal; overflow-wrap:anywhere; }
+  .history-correction { display:flex; align-items:center; gap:.25rem; font-size:.875rem; }
+  .history-correction .swatch { flex:none; margin:0; }
+  .history-correction .filament-link { flex:none; width:auto; padding:.4rem .25rem; }
+  .history-table [role="alert"] { color:var(--warning-text,#edb871); opacity:1; }
   .history-spool .swatch { flex:none; }
   .history-spool small { display:inline; white-space:nowrap; }
   .assignment-cell { text-align:center; }

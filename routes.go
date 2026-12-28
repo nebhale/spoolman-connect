@@ -50,6 +50,8 @@ type position struct {
 func (m *module) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /positions", m.listPositions)
+	mux.HandleFunc("GET /job-usage", httpapi.RequirePrincipal(m.jobUsage))
+	mux.HandleFunc("GET /job-usage/{id}", httpapi.RequirePrincipal(m.jobUsage))
 	mux.HandleFunc("GET /spools", httpapi.RequirePrincipal(m.listSpools))
 	mux.HandleFunc("GET /usage-statistics", m.usageStatistics)
 	mux.HandleFunc("GET /usage-statistics/by-printer", m.printerUsageStatistics)

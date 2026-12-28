@@ -84,6 +84,11 @@ func (s *spoolman) loadPartsExisting(ctx context.Context, key string, history, d
 		logFailure("assignment_read_failed", err, "assignment=%q", key)
 		return a, false, err
 	}
+	s.checkPendingConnection(&a)
+	return a, true, nil
+}
+
+func (s *spoolman) checkPendingConnection(a *assignment) {
 	if a.Pending > 0 && a.PendingReason == "offline" && s.connectionID != "" {
 		source := a.ConnectionID
 		if source == "" {
@@ -94,7 +99,6 @@ func (s *spoolman) loadPartsExisting(ctx context.Context, key string, history, d
 			a.Attempt = nil
 		}
 	}
-	return a, true, nil
 }
 
 func readStoredAssignment(directory, key string) (storedAssignment, int64, error) {

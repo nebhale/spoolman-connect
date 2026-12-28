@@ -14,6 +14,7 @@ require:
   core-device.list: "*"
   core-device.get: "*"
   core-device.jobs: "*"
+  core-device.job_history: "*"
   core-access.check: "*"
   core-bus.subscribe: "*"
 openapi: openapi.json

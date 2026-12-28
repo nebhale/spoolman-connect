@@ -43,6 +43,7 @@ type printerService interface {
 	List(context.Context, deviceapi.ListParams) (deviceapi.Page, error)
 	Get(context.Context, deviceapi.GetParams) (deviceapi.Device, error)
 	Jobs(context.Context, deviceapi.JobsParams) (deviceapi.Jobs, error)
+	JobHistory(context.Context, deviceapi.JobHistoryParams) (deviceapi.JobPage, error)
 }
 
 type permissionService interface {

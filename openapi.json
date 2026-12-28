@@ -138,6 +138,36 @@
         "responses": {"200": {"description": "The saved settings.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Preferences"}}}}, "400": {"$ref": "#/components/responses/Problem"}, "403": {"$ref": "#/components/responses/Problem"}, "412": {"$ref": "#/components/responses/Problem"}, "422": {"$ref": "#/components/responses/Problem"}, "503": {"$ref": "#/components/responses/Problem"}}
       }
     },
+    "/job-usage": {
+      "get": {
+        "operationId": "spoolman-job-usage",
+        "summary": "Read filament totals for a batch of prints",
+        "description": "Supply up to 50 comma-separated Connect print UUIDs. Jobs without linked records on a visible printer are omitted. A missing weight means the full amount is only available in millimetres.",
+        "parameters": [{"name": "ids", "in": "query", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/JobUsage"},
+          "400": {"$ref": "#/components/responses/Problem"},
+          "403": {"$ref": "#/components/responses/Problem"},
+          "409": {"$ref": "#/components/responses/Problem"},
+          "503": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/job-usage/{id}": {
+      "get": {
+        "operationId": "spoolman-job-detail",
+        "summary": "Read recorded filament usage and booking details for one print",
+        "description": "Includes retained bookings, outstanding deductions and measured usage awaiting a spool. The jobs map is empty for unknown prints and printers the caller cannot observe.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {
+          "200": {"$ref": "#/components/responses/JobUsage"},
+          "400": {"$ref": "#/components/responses/Problem"},
+          "403": {"$ref": "#/components/responses/Problem"},
+          "409": {"$ref": "#/components/responses/Problem"},
+          "503": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
     "/usage-statistics": {
       "get": {
         "operationId": "spoolman-usage-statistics",
@@ -322,6 +352,25 @@
       "ReadOffset": {"name": "offset", "in": "query", "schema": {"type": "integer", "minimum": 0}, "description": "Use 0 for an explicit first page, or pass the next_offset returned by the previous page."}
     },
     "schemas": {
+      "JobSummary": {
+        "type": "object", "required": ["mm", "status"],
+        "properties": {
+          "mm": {"type": "number"},
+          "grams": {"type": "number"},
+          "status": {"type": "string", "enum": ["booked", "waiting", "to_book", "needs_review"]},
+          "spools": {"type": "object", "description": "Cached colors keyed by spool ID.", "additionalProperties": {"type": "string"}},
+          "legacy": {"type": "boolean", "description": "Includes older aggregates matched by printer, machine job number and observed time."},
+          "entries": {"type": "array", "description": "Only returned for a single print detail request.", "items": {
+            "type": "object", "required": ["tool", "mm", "state"],
+            "properties": {
+              "tool": {"type": "string"}, "spool_id": {"type": "integer"},
+              "mm": {"type": "number"}, "grams": {"type": "number"},
+              "state": {"type": "string"}, "reason": {"type": "string"},
+              "at": {"type": "string", "format": "date-time"}, "retried": {"type": "boolean"}
+            }
+          }}
+        }
+      },
       "UsagePageItem": {"type": "object", "properties": {
         "id": {"type": "string"}, "name": {"type": "string"}, "date": {"type": "string", "format": "date"},
         "usage": {"$ref": "#/components/schemas/UsageDays/additionalProperties"}
@@ -423,6 +472,16 @@
       }
     },
     "responses": {
+      "JobUsage": {
+        "description": "Recorded usage keyed by Connect print UUID.",
+        "content": {"application/json": {"schema": {
+          "type": "object", "required": ["usage_unit", "jobs"],
+          "properties": {
+            "usage_unit": {"type": "string", "enum": ["g", "mm"]},
+            "jobs": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/JobSummary"}}
+          }
+        }}}
+      },
       "Saved": {
         "description": "The change was saved.",
         "content": {"application/json": {"schema": {"type": "object", "required": ["saved"], "properties": {"saved": {"type": "boolean"}}}}}

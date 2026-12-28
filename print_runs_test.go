@@ -103,6 +103,16 @@ func TestConnectRunIdentity(t *testing.T) {
 	if len(open) != 2 || open[firstRun] != 60 || open[secondRun] != 60 {
 		t.Fatalf("unassigned usage by run: %+v", b.Prints)
 	}
+	response := serveReadPage(t, m, "/job-usage", "ids="+firstRun+","+secondRun)
+	var report jobReport
+	if err := json.Unmarshal(response.Body, &report); err != nil || len(report.Jobs) != 2 {
+		t.Fatalf("read measured runs: %s", response.Body)
+	}
+	for _, id := range []string{firstRun, secondRun} {
+		if summary := report.Jobs[id]; summary == nil || summary.MM != 90 || summary.Status != "to_book" {
+			t.Fatalf("wrong summary for %s: %+v", id, summary)
+		}
+	}
 	if !slices.Equal(debits, []string{
 		`/api/v1/spool/5/use {"use_length":20}`, `/api/v1/spool/5/use {"use_length":10}`,
 		`/api/v1/spool/6/use {"use_length":20}`, `/api/v1/spool/6/use {"use_length":10}`,
